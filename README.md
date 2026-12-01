@@ -1,0 +1,54 @@
+# Fraudware's Ultimate Alliance 3 (FUA3)
+
+A native Windows PC version of *Marvel Ultimate Alliance 3: The Black Order* (Switch, version 4.0.1), made by **Fraudware**.
+
+The game's Switch code is recompiled ahead of time into a Windows program, with a Vulkan renderer, PC controls, a launcher, and co-op on one PC or between PCs. No emulator is involved.
+
+**No game files, keys or firmware are included.** Players supply their own legally dumped game, update and Expansion Pass. The launcher's Game Setup imports them.
+
+## For players
+
+Download **FUA3-1.0.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
+
+### Co-op
+
+In game, co-op is **CO-OP > LOCAL** (CO-OP > ONLINE is Nintendo's service and does not work on PC).
+
+- **One PC:** several controllers. CO-OP > LOCAL shows four player slots, and each player presses a button to join.
+- **Home network:** rooms are found automatically.
+- **Internet** (new in 1.0, not yet tested between two PCs; please report problems with both players' `FUA3.log`): in the launcher, open **ONLINE**.
+  - The friends type the host's address and the room password.
+  - The host's router port (UDP 39100) is opened by UPnP while hosting. If the router doesn't support UPnP, forward that port by hand.
+  - Traffic is encrypted and needs the room password.
+
+## For developers
+
+Requirements: Windows 10/11 x64 and this repository. From the repository root:
+
+```powershell
+# 1. Prebuilt libraries: unpack FUA3-dev-libs.zip (on the release page) into the repository root
+# 2. Vulkan renderer backend (needs the LAS renderer dependencies; set SWR_LAS_DEPS to their ucrt64 folder)
+powershell -File runtime\las\build_backend.ps1
+# 3. Game runtime (FUA3.exe)
+$env:SWR_LAS_DEPS = '<path to the LAS dependencies>\ucrt64'
+python switchrecomp.py --build-runtime --backend win32 --cc .\w64devkit\bin\gcc.exe -O 2
+# 4. Launcher
+powershell -File tools\launcher\build-launcher.ps1
+```
+
+The recompiled game code (`FUA3_code.dll`) is generated from each user's own game files and is never stored here.
+
+| Area | Where |
+| --- | --- |
+| Recompiler and build driver | `switchrecomp.py`, `codegen.py`, `a64.py` |
+| Runtime (system services, input, audio) | `runtime/` |
+| Vulkan renderer | `runtime/las/`, `runtime/vulkan/` |
+| Co-op rooms (LAN / internet) | `runtime/net_room.c`, `runtime/net_secure.c`, `runtime/net_upnp.c`, `runtime/svc_ldn_probe.inc`, `runtime/svc_bsd_room.inc` |
+| Launcher | `tools/launcher/` |
+| Mods | `MUA3-MODS.md` |
+
+## License
+
+See [LICENSE.txt](LICENSE.txt) and [NOTICE.txt](NOTICE.txt). Bundled third-party components keep their own licenses (the `licenses` folder of the release).
+
+FUA3 is an unofficial fan project. It is not affiliated with or endorsed by Marvel, Nintendo or Koei Tecmo.

@@ -1,0 +1,14 @@
+{
+  "source": "https://storage.googleapis.com/chromium-browser-snapshots/Win_x64/1400034/chrome-win.zip",
+  "sha256": "3c67b5ca7ca5bce53b9b9526173b1ff62f127cafcd16f9b2f5d53bf5d78341ac",
+  "angle_commit": "711b2c32641521c9e60a903b85c7367755c6448a",
+  "swiftshader_commit": "118f577b4188528566a1f23d88c4f0041372b83a",
+  "files": {
+    "libEGL.dll": "85684a319fdbb967cf023b81ac30ec13c80ca35fa7b66e4b10b7eafe10dedc9a",
+    "libGLESv2.dll": "d11a13a8debe6d0c6f8873956bb516b4eb1c264fc80fe97b8902cf68bc211245",
+    "vulkan-1.dll": "0499f6f32d660f198a9cb4723b80e1dd8cbd889a3fed5d8b8d7952bc049398fe",
+    "vk_swiftshader.dll": "9374556828f0be51d85d0022bfb93034466acbc2f54e6ba4f1e2f18a9dbd4893",
+    "vk_swiftshader_icd.json": "32d83ff113fef532a9f97e0d2831f8656628ab1c99e9060f0332b1532839afd9"
+  },
+  "notice": "ANGLE and its dependencies retain their original licenses. WARP is supplied by Windows."
+}
