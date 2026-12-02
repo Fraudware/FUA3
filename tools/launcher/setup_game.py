@@ -427,6 +427,8 @@ def main():
         source = args.source or configured('game', ROOT / 'gamefiles')
         base, update = selected_package('base'), selected_package('update')
         use_folder = str(configured('use_folder', '0')) == '1' or (extracted_folder(source) and not (base and update))
+        if use_folder and args.source is None and base and update and not extracted_folder(source):
+            use_folder = False   # the chosen folder is not an extracted dump, but both packages are selected: import them
         if args.source is None and not use_folder and bool(base) != bool(update):
             raise ValueError('Select both your base game and the 4.0.1 update in Game Setup.')
         if args.source is None and not use_folder and base is not None and update is not None:
@@ -460,6 +462,13 @@ def main():
             if selected_package('dlc'):
                 add_expansion_pass()
             return
+        if args.source is None and not extracted_folder(Path(source)):
+            many = [k for k in ('base', 'update') if len(local_candidates(k)) > 1]
+            raise ValueError(
+                ('More than one ' + ' and '.join(many) + ' file was found in gamefiles; pick the right ones with the stones in Game Setup. ' if many else '')
+                + 'No game was selected. In Game Setup pick your base game (XCI or NSP), the 4.0.1 update NSP and prod.keys, then Install. '
+                '"Extracted folder" is only for an already-decrypted dump with exefs\\main, exefs\\main.npdm and romfs; '
+                'a folder holding your XCI/NSP files is not one. Checked: ' + str(source))
         install(source, args.validate_only)
         if not args.validate_only and selected_package('dlc'):
             add_expansion_pass()

@@ -1,5 +1,13 @@
-FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.0
+FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.0.1
 Made by Fraudware.
+
+NEW IN 1.0.1: Game Setup no longer stops with "The game folder must contain
+exefs/main and exefs/main.npdm" when no game was picked or "Extracted folder"
+was pointed at a folder of XCI/NSP files. If the base game and update are both
+selected, Setup imports them; otherwise it says what to select. Your XCI/NSP
+files do not need decrypting: pick them with the Base Game, Update and Keys
+stones and Setup decrypts them on your PC. "Extracted folder" is only for a dump
+you already decrypted and unpacked yourself.
 
 NEW IN 1.0: ONLINE CO-OP BETWEEN PCS (NEW AND NOT YET TESTED BETWEEN TWO PCS).
 Rooms, the password check and game traffic were tested on one PC; playing
