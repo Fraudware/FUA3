@@ -10,6 +10,7 @@
 #include "net_room.h"
 #include "net_secure.h"
 #include "net_upnp.h"
+#include "achievements.h"
 #ifndef SIO_UDP_CONNRESET
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR,12)
 #endif
@@ -165,7 +166,7 @@ static void host_packet(const struct sockaddr_in* from, const uint8_t* b, int n)
     for(int i=0;i<0x20 && nick[i];i++) if((unsigned char)nick[i]<0x20) nick[i]='?';   /* no control characters */
     uint16_t ver; memcpy(&ver,m+1+0x20,2);
     p->ready=1; p->node=node; set_node(node,1,nick,ver); g_updates[node]=1;
-    broadcast_info(); notify(); NLOG("net: player %d joined\n",node); return; }
+    broadcast_info(); notify(); NLOG("net: player %d joined\n",node); ach_event("coop_pc_host"); return; }
   if(m[0]==M_LEAVE && k==1){ drop_peer(p,0); return; }
   if(m[0]==M_DATA && k>=7 && p->ready){
     m[1]=(uint8_t)p->node;                                   /* a player can't pretend to be another */
@@ -198,7 +199,7 @@ static void join_packet(const struct sockaddr_in* from, const uint8_t* b, int n)
   if(m[0]==M_INFO && k==2+NR_INFO){
     uint8_t old[NR_INFO]; memcpy(old,g_info,NR_INFO); memcpy(g_info,m+2,NR_INFO);
     for(int i=0;i<NR_MAX_NODES;i++){ int a=old[O_NODES+i*NODE_SZ+0xB], c=g_info[O_NODES+i*NODE_SZ+0xB]; if(a!=c) g_updates[i]=c? 1 : 2; }
-    if(!g_c_ready){ g_c_ready=1; g_my_node=m[1]; NLOG("net: joined the room as player %d\n",g_my_node); }
+    if(!g_c_ready){ g_c_ready=1; g_my_node=m[1]; NLOG("net: joined the room as player %d\n",g_my_node); ach_event("coop_pc_join"); }
     notify(); return; }
   if(m[0]==M_DATA && k>=7 && g_c_ready){ deliver(m,k); return; }
   if((m[0]==M_LEAVE || m[0]==M_REJECT) && k==1){ NLOG("net: %s\n",m[0]==M_REJECT? "the room is full or not accepting players" : "the host closed the room"); g_lost=1; notify(); }

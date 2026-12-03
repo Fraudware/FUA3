@@ -21,7 +21,7 @@ Output (next to the executable):
 
 LEGAL: does not include or download games, keys or firmware. Use your own copy.
 """
-import argparse, os, sys, shutil, subprocess, time, hashlib, filecmp, re, struct, threading
+import argparse, glob, os, sys, shutil, subprocess, time, hashlib, filecmp, re, struct, threading
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -329,6 +329,10 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
     if gl and not spvc: srcs += [os.path.join(RT, 'lsfg_stub.c')]
     if target_win and backend == 'win32': srcs += [os.path.join(RT, 'rec_win32.c'), os.path.join(RT, 'angle_win32.c')]
     if target_win: srcs += [os.path.join(RT, 'net_secure.c'), os.path.join(RT, 'net_room.c'), os.path.join(RT, 'net_upnp.c')]   # PC multiplayer rooms (+ router port, UPnP)
+    rl_ach = os.path.join(RT, 'rl_ach')   # RecompLauncher achievements: the Recomp Achievements library (runtime/rl_ach/LICENSE)
+    if target_win:
+        srcs += [os.path.join(RT, 'achievements.c'), os.path.join(rl_ach, 'src', 'rl_achievements.c'), os.path.join(rl_ach, 'third_party', 'cjson', 'cJSON.c')]
+        srcs += sorted(glob.glob(os.path.join(rl_ach, 'third_party', 'rcheevos', 'src', 'runtime', '*.c')) + glob.glob(os.path.join(rl_ach, 'third_party', 'rcheevos', 'src', 'util', '*.c')))
     # NVDEC/VIC video: link OpenH264 (BSD) statically if we have it for this target
     oh_override = os.environ.get('SWR_OPENH264_LIBDIR')
     oh = oh_override or os.path.join(RT, 'oh264', 'win' if target_win else 'lin')
@@ -338,6 +342,8 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
     srcs += [os.path.join(RT, 'host1x.c')]
     cmd = [cc, '-O' + opt, '-w', '-fno-strict-aliasing', '-Wl,-S', '-I', RT, '-I', os.path.join(RT, 'bcn'), '-I', os.path.join(RT, 'spvc'), '-I', os.path.join(RT, 'oh264', 'include')] + srcs + ['-o', out]
     if native_vk_include: cmd += ['-DSWR_NATIVE_VK', '-I', native_vk_include]
+    if target_win: cmd += ['-DRC_DISABLE_LUA', '-I', os.path.join(rl_ach, 'include'), '-I', os.path.join(rl_ach, 'third_party', 'rcheevos', 'include'),
+                           '-I', os.path.join(rl_ach, 'third_party', 'rcheevos', 'src'), '-I', os.path.join(rl_ach, 'third_party', 'cjson')]
     # direct Vulkan through the imported LAS NVN renderer (runtime/las/build_backend.ps1 makes the archive first)
     las_deps = os.environ.get('SWR_LAS_DEPS') if target_win and backend == 'win32' else None
     if las_deps:

@@ -1,5 +1,18 @@
-FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.0.1
+FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.0
 Made by Fraudware.
+
+NEW IN 1.1.0:
+- The launcher finds your base game and update even when their file names hold
+  characters Windows' older file calls can't show (for example a look-alike
+  colon such as "Ultimate Alliance 3꞉ The Black Order"). Before, those files
+  were not detected.
+- NSP files are recognised by the title ID inside them, so a renamed base game,
+  update or Expansion Pass NSP is still detected correctly.
+- FUA3 and the launcher get a window and taskbar icon, made on your PC from your
+  own game files after Game Setup (cache\fua3.ico). No game art ships with FUA3.
+- RecompLauncher achievements support. It turns on once FUA3 is listed on
+  RecompLauncher; until then nothing changes. Starting FUA3 normally is not
+  affected.
 
 NEW IN 1.0.1: Game Setup no longer stops with "The game folder must contain
 exefs/main and exefs/main.npdm" when no game was picked or "Extracted folder"

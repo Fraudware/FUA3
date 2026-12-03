@@ -25,6 +25,23 @@ def extracted_folder(path):
     return path is not None and (path / 'exefs/main').is_file() and (path / 'romfs').is_dir()
 
 
+def nsp_title(path):
+    """Which MUA3 title an NSP holds, from the file names inside it (its ticket is named after the title ID):
+    'base', 'update', 'dlc' or None (no ticket inside: the file name decides). Mirrors detect_files.inc."""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(65536)
+    except OSError:
+        return None
+    if head[:4] != b'PFS0':
+        return None
+    head = head.lower()
+    for kind, tid in (('dlc', b'010060700ac51001'), ('update', b'010060700ac50800'), ('base', b'010060700ac50000')):
+        if tid in head:
+            return kind
+    return None
+
+
 def local_candidates(kind):
     """Mirror the native launcher: root files plus two levels under gamefiles."""
     def visit(folder, depth):
@@ -44,6 +61,9 @@ def local_candidates(kind):
                 name, ext = path.name.lower(), path.suffix.lower()
                 update = any(t in name for t in ('update', '[upd]', 'ac50800'))
                 expansion = any(t in name for t in ('dlc', 'pass', 'ac51001'))
+                title = nsp_title(path) if kind != 'keys' and ext in ('.nsp', '.ns0') else None
+                if title:   # the title ID inside wins over the file name
+                    update, expansion = title == 'update', title == 'dlc'
                 match = (name == 'prod.keys') if kind == 'keys' else (
                     ext in ('.xci', '.xc0') or (ext in ('.nsp', '.ns0') and not update and not expansion)
                 ) if kind == 'base' else ext == '.nsp' and (update if kind == 'update' else expansion)

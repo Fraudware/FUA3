@@ -10,6 +10,7 @@
 #include "net_room.h"
 
 void logf_(int lvl, const char* fmt, ...){ (void)lvl; va_list a; va_start(a,fmt); vprintf(fmt,a); va_end(a); fflush(stdout); }
+void ach_event(const char* name){ printf("achievement event: %s\n",name); }   /* runtime/achievements.c in the game */
 
 static volatile LONG g_got;
 static void on_host_data(int src, uint16_t sp, uint16_t dp, const uint8_t* d, uint32_t n){ (void)dp; nr_send(src,dp,sp,d,n); InterlockedIncrement(&g_got); }

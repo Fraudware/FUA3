@@ -1,6 +1,7 @@
 """Steam library artwork for the "Add to Steam" shortcut, made on the player's PC from their own game data.
 
     make_steam_art.py <romfs folder> <output folder>
+    make_steam_art.py --icon <romfs folder> <output .ico>    (the launcher and game window icon, see make_icon)
 
 Reads the game's own key art (UI/screenlayout/81_gallery_art_fullscreen_img/img_keyart_L, the gallery's) and title
 logo (UI/screenlayout/10_title_menu_01, "logo") and composes Steam's four custom images:
@@ -126,7 +127,48 @@ def bars(img):
     return top, bot
 
 
+def png_bytes(img):
+    raw = b"".join(b"\x00" + bytes(img.px[y * img.w * 4:(y + 1) * img.w * 4]) for y in range(img.h))
+    def chunk(t, b):
+        return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", img.w, img.h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def make_icon(romfs, out_file):
+    """FUA3's window and taskbar icon: Spider-Man from the game's key art (the square the launcher and game windows
+    show), 256 down to 16 pixels (256 as PNG, the rest as bitmaps). Made on the player's PC from their own dump;
+    the launcher and FUA3.exe load it from cache\\fua3.ico."""
+    art_file = Path(romfs) / "UI" / "screenlayout" / "81_gallery_art_fullscreen_img" / "img_keyart_L.kslt"
+    if not art_file.is_file():
+        print("The game's key art was not found under", romfs); return 1
+    art = texture(load_kslt_tools(), art_file, "img_keyart_L").opaque()
+    top, bot = bars(art)
+    art = art.crop(0, top, art.w, bot - top + 1)
+    # (1600 x 902 without the bars: Spider-Man's head and raised hand, left of Captain Marvel)
+    x, y, s = int(art.w * 692 / 1600), int(art.h * 248 / 902), int(art.w * 192 / 1600)
+    face = art.crop(x, y, s, s)
+    def dib(img):   # 32-bit bitmap entry (what Windows reads at the small sizes): BGRA bottom-up, then an empty AND mask
+        rows = [bytes(img.px[y * img.w * 4:(y + 1) * img.w * 4]) for y in range(img.h - 1, -1, -1)]
+        bgra = b"".join(bytes(r[i + k] for i in range(0, len(r), 4) for k in (2, 1, 0, 3)) for r in rows)
+        mask = bytes(((img.w + 31) // 32) * 4 * img.h)
+        return struct.pack("<IiiHHIIiiII", 40, img.w, img.h * 2, 1, 32, 0, len(bgra) + len(mask), 0, 0, 0, 0) + bgra + mask
+    sizes = (256, 64, 48, 32, 24, 16)
+    pngs = [png_bytes(face.resize(n, n)) if n == 256 else dib(face.resize(n, n)) for n in sizes]
+    head = struct.pack("<HHH", 0, 1, len(sizes))
+    offset = 6 + 16 * len(sizes); entries = b""
+    for n, p in zip(sizes, pngs):
+        entries += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(p), offset); offset += len(p)
+    out_file = Path(out_file); out_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_file.with_suffix(".tmp")
+    tmp.write_bytes(head + entries + b"".join(pngs)); tmp.replace(out_file)
+    print("App icon made:", out_file)
+    return 0
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--icon":
+        return make_icon(sys.argv[2], sys.argv[3])
     if len(sys.argv) != 3:
         print(__doc__); return 1
     romfs, out = Path(sys.argv[1]), Path(sys.argv[2])

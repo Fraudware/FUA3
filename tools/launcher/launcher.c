@@ -451,6 +451,40 @@ static int steam_art_ready(void) {
     CloseHandle(pi.hProcess);
     return code == 0;
 }
+/* ---- the window and taskbar icon. No artwork ships with FUA3, so the icon is made on the player's PC from their own
+   game data (tools\make_steam_art.py --icon: Spider-Man from the game's key art) into cache\fua3.ico, in the background
+   once the game is installed, and loaded from there. A local build with its own icon resource (SWR_APP_ICON) keeps that.
+   FUA3.exe loads the same file for its window. */
+#define WM_APP_ICON (WM_APP + 9)
+static int g_own_icon;
+static void app_icon_apply(void) {
+    char p[MAX_PATH * 2]; snprintf(p, sizeof p, "%scache\\fua3.ico", g_dir);
+    HICON big = (HICON)LoadImageA(NULL, p, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE);
+    HICON small = (HICON)LoadImageA(NULL, p, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
+    if (big) SendMessageA(g_main_window, WM_SETICON, ICON_BIG, (LPARAM)big);
+    if (small) SendMessageA(g_main_window, WM_SETICON, ICON_SMALL, (LPARAM)small);
+}
+static DWORD WINAPI app_icon_make(void* unused) {
+    (void)unused; char cmd[MAX_PATH * 6];
+    snprintf(cmd, sizeof cmd, "\"%stools\\python\\python.exe\" -I \"%stools\\make_steam_art.py\" --icon \"%s" DATA_NAME "\\romfs\" \"%scache\\fua3.ico\"",
+             g_dir, g_dir, g_dir, g_dir);
+    STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); si.cb = sizeof si; DWORD code = 1;
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, g_dir, &si, &pi)) return 0;
+    CloseHandle(pi.hThread);
+    if (WaitForSingleObject(pi.hProcess, 120000) == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code); else TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    if (code == 0) PostMessageA(g_main_window, WM_APP_ICON, 0, 0);
+    return 0;
+}
+static void app_icon_start(void) {   /* at start and after setup: use the icon, or make it once the game data is there */
+    static int making;
+    if (g_own_icon) return;
+    char p[MAX_PATH * 2]; snprintf(p, sizeof p, "%scache\\fua3.ico", g_dir);
+    if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) { app_icon_apply(); return; }
+    snprintf(p, sizeof p, "%s" DATA_NAME "\\romfs\\UI\\screenlayout\\81_gallery_art_fullscreen_img\\img_keyart_L.kslt", g_dir);
+    if (making || GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES) return;
+    making = 1; HANDLE t = CreateThread(NULL, 0, app_icon_make, NULL, 0, NULL); if (t) CloseHandle(t); else making = 0;
+}
 static void steam_art_install(const char* cfg, unsigned appid) {
     static const char* const parts[4] = {"cover.png", "hero.png", "logo.png", "wide.png"};
     static const char* const slots[4] = {"%up", "%u_hero", "%u_logo", "%u"};   /* Steam's names: cover, banner, logo, wide */
@@ -569,8 +603,9 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(w) == ID_PLAY) { if (!g_prep && save_all()) { g_prepared = 0; launch(); } return 0; }
         if (LOWORD(w) == ID_CLOSE || LOWORD(w) == IDCANCEL) { SendMessageA(h, WM_CLOSE, 0, 0); return 0; }
         break;
+    case WM_APP_ICON: app_icon_apply(); return 0;
     case WM_SETUP_DONE:
-        KillTimer(h, 2); setup_progress();
+        KillTimer(h, 2); setup_progress(); if (!w) app_icon_start();
         if (g_prog) {
             DWORD el = (GetTickCount() - g_prog_t0) / 1000; char msg[200];
             snprintf(msg, sizeof msg, w ? "Setup stopped after %lu:%02lu. Check setup.log in this folder for the reason."
@@ -643,6 +678,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show) {
     migrate_old_names(g_dir);
     snprintf(g_ini, sizeof g_ini, "%s%s", g_dir, INI_NAME);
     snprintf(g_setup_ini, sizeof g_setup_ini, "%slauncher-setup.ini", g_dir);
+    setup_ini_unicode();   /* game file paths with Unicode characters (setup.inc) */
     INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&ic);
     RECT work;SystemParametersInfoA(SPI_GETWORKAREA,0,&work,0);
@@ -664,7 +700,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show) {
     g_small_font = CreateFontA(-12,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
     WNDCLASSA wc = {0};
     wc.lpfnWndProc = wnd; wc.hInstance = hi; wc.hCursor = LoadCursor(NULL, IDC_ARROW); wc.lpszClassName = "FUA3Launcher"; wc.hbrBackground = g_bg;
-    wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1));
+    wc.hIcon = LoadIcon(hi, MAKEINTRESOURCE(1)); g_own_icon = wc.hIcon != NULL;
     RegisterClassA(&wc);
     RECT r = {0, 0, ui_px(1120), ui_px(752)};
     DWORD style = WS_CLIPCHILDREN | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
@@ -672,6 +708,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show) {
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), ww = r.right - r.left, wh = r.bottom - r.top;
     g_wnd = CreateWindowA("FUA3Launcher", GAME_NAME, style, (sw - ww) / 2, (sh - wh) / 2, ww, wh, NULL, NULL, hi, NULL);
     g_main_window=g_wnd;
+    app_icon_start();
     ini_read();
     g_play = make("BUTTON", "PLAY GAME", BS_OWNERDRAW | WS_TABSTOP, 868, 514, 222, 58, ID_PLAY);
     static const char* stone_names[4]={"Base Game","Update","Expansion Pass","Keys"};

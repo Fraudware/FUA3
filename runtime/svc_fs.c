@@ -233,6 +233,9 @@ int romfs_read(u64 off, void* dst, u64 size){
       u64 nx= k+1<nrfiles? rfiles[k+1].off : rtotal; u64 n=nx>off? nx-off : size; if(n>size) n=size; if(!n) n=size; memset(d,0,n); d+=n; off+=n; size-=n; continue; }
     u64 n=f->off+f->size-off; if(n>size) n=size;
     if(!f->logged){ f->logged=1; LOG("romfs: %s (%.1f KB)\n",f->relative,(double)f->size/1024.0); if(!f->overridden) prompt_register(f); }
+#if defined(_WIN32)
+    { extern void ach_romfs_read(const char*); ach_romfs_read(f->relative); }   /* achievements.c: story movies */
+#endif
     { Prompt* pr=prompt_of(f); if(pr && off==f->off) prompt_loading(pr); }
     int slot=rf_open(f->path); int got=-1; int ovr=f->overridden;
     if(slot>=0){ FILE* fp=openf[slot].f; openf[slot].busy++; pm_unlock(&g_romlock);

@@ -8,7 +8,7 @@ The game's Switch code is recompiled ahead of time into a Windows program, with 
 
 ## For players
 
-Download **FUA3-1.0.1.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
+Download **FUA3-1.1.0.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
 
 ### Co-op
 

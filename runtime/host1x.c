@@ -161,7 +161,11 @@ static void keep_frame(unsigned char** pl, SBufferInfo* bi){
   u32 need=w*h; if(g_fcap<need){ free(g_fy); free(g_fuv); g_fy=malloc(need); g_fuv=malloc(need/2+w); g_fcap=need; }
   for(u32 y=0;y<h;y++) memcpy(g_fy+(u64)y*w,pl[0]+(u64)y*sy,w);
   for(u32 y=0;y<h/2;y++){ u8* d=g_fuv+(u64)y*w; const u8* u=pl[1]+(u64)y*sc; const u8* v=pl[2]+(u64)y*sc; for(u32 x=0;x<w/2;x++){ d[2*x]=u[x]; d[2*x+1]=v[x]; } }
-  g_fw=w; g_fh=h; g_vframes++; movie_fifo_put(); }
+  g_fw=w; g_fh=h; g_vframes++; movie_fifo_put();
+#if defined(_WIN32)
+  { extern void ach_movie_frame(void); ach_movie_frame(); }   /* achievements.c: this movie really plays */
+#endif
+}
 #endif
 static void nvdec_execute(u32* r){
   if(!dec_open()) return;

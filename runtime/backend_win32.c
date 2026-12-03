@@ -497,7 +497,13 @@ static void win_thread(void* arg){ (void)arg;
     SetCtx f= u? (SetCtx)(void*)GetProcAddress(u,"SetProcessDpiAwarenessContext") : NULL;
     if(!(f && f((HANDLE)(INT_PTR)-4))) SetProcessDPIAware(); }   /* -4: per-monitor v2 */
   WNDCLASSA wc={0}; wc.style=CS_OWNDC; wc.lpfnWndProc=wndproc; wc.hInstance=hi; wc.hCursor=LoadCursor(NULL,IDC_ARROW);
-  wc.hIcon=LoadIcon(hi,MAKEINTRESOURCE(1)); if(!wc.hIcon) wc.hIcon=LoadIcon(NULL,IDI_APPLICATION);
+  wc.hIcon=LoadIcon(hi,MAKEINTRESOURCE(1));
+  HICON icon_small=NULL;
+  if(!wc.hIcon){ /* no icon ships: the launcher makes cache\fua3.ico from the player's own game data (tools\make_steam_art.py --icon) */
+    char ip[1200]; snprintf(ip,sizeof ip,"%scache\\fua3.ico",g_exedir);
+    wc.hIcon=(HICON)LoadImageA(NULL,ip,IMAGE_ICON,GetSystemMetrics(SM_CXICON),GetSystemMetrics(SM_CYICON),LR_LOADFROMFILE);
+    if(wc.hIcon) icon_small=(HICON)LoadImageA(NULL,ip,IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_LOADFROMFILE); }
+  if(!wc.hIcon) wc.hIcon=LoadIcon(NULL,IDI_APPLICATION);
   wc.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); wc.lpszClassName="SwitchRecompWnd";
   RegisterClassA(&wc);
   { RECT wa; if(SystemParametersInfoA(SPI_GETWORKAREA,0,&wa,0)){ int mw=wa.right-wa.left-16, mh=wa.bottom-wa.top-40;
@@ -505,6 +511,7 @@ static void win_thread(void* arg){ (void)arg;
         LOG("window: %dx%d is larger than the screen, using %dx%d\n",g_ww,g_wh,(int)(g_ww*k),(int)(g_wh*k)); g_ww=(int)(g_ww*k); g_wh=(int)(g_wh*k); } } }
   RECT r={0,0,g_ww,g_wh}; AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
   g_hwnd=CreateWindowA("SwitchRecompWnd",g_title,WS_OVERLAPPEDWINDOW|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,NULL,NULL,hi,NULL);
+  if(icon_small) SendMessageA(g_hwnd,WM_SETICON,ICON_SMALL,(LPARAM)icon_small);
   g_hdc=GetDC(g_hwnd);
   PIXELFORMATDESCRIPTOR pfd={sizeof pfd,1,PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER,PFD_TYPE_RGBA,32};
   pfd.cDepthBits=24; pfd.cStencilBits=8; pfd.iLayerType=PFD_MAIN_PLANE;

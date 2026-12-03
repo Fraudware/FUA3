@@ -120,29 +120,32 @@ static void setup_progress(void) {
     }
     CloseHandle(file); if (*message) status(message);
 }
-static int exists(const char* p) { return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES; }
-static int local_file(const char* p) { DWORD a = GetFileAttributesA(p); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }
+#include "upath.inc"   /* Unicode-safe paths and launcher-setup.ini */
+static void set_path_text(HWND h, const char* s) {   /* a path label: shown with its Unicode characters */
+    wchar_t w[MAX_PATH * 2], cur[MAX_PATH * 2]; if (!h || !to_wide(s, w, MAX_PATH * 2)) return;
+    GetWindowTextW(h, cur, MAX_PATH * 2); if (wcscmp(cur, w)) SetWindowTextW(h, w);
+}
 #include "detect_files.inc"
 static void setup_path(const char* key, const char* relative, char* out) {
-    GetPrivateProfileStringA("Files",key,"",out,MAX_PATH*2,g_setup_ini);
+    setup_ini_get(key,out,MAX_PATH*2);
     int kind=!strcmp(key,"keys")?DETECT_KEYS:DETECT_FOLDER;
     if(*out && (kind==DETECT_KEYS?local_file(out):extracted_folder(out)))return;
     if(discover_local(kind,out)==1) {
-        WritePrivateProfileStringA("Files",key,out,g_setup_ini);
-        if(kind==DETECT_FOLDER)WritePrivateProfileStringA("Files","use_folder","1",g_setup_ini);
+        setup_ini_set(key,out);
+        if(kind==DETECT_FOLDER)setup_ini_set("use_folder","1");
     } else if(kind==DETECT_FOLDER) {
         snprintf(out,MAX_PATH*2,"%s%s",g_dir,relative);
     }
 }
 static void package_path(const char* key, char* out) {
-    GetPrivateProfileStringA("Files", key, "", out, MAX_PATH * 2, g_setup_ini);
+    setup_ini_get(key, out, MAX_PATH * 2);
     if (*out && local_file(out)) return;
     int kind=!strcmp(key,"base")?DETECT_BASE:!strcmp(key,"update")?DETECT_UPDATE:DETECT_PASS;
-    if(discover_local(kind,out)==1)WritePrivateProfileStringA("Files",key,out,g_setup_ini);
+    if(discover_local(kind,out)==1)setup_ini_set(key,out);
 }
 static int update_401_file(const char* path) {
     static const unsigned char build[16]={0xe8,0x53,0xc4,0x4f,0xdf,0x18,0xb8,0x8f,0x43,0x59,0x25,0xba,0x22,0xea,0xd1,0x15};
-    unsigned char header[0x50];FILE* f=fopen(path,"rb");if(!f)return 0;
+    unsigned char header[0x50];FILE* f=path_open(path);if(!f)return 0;
     size_t n=fread(header,1,sizeof header,f);fclose(f);
     return n==sizeof header && !memcmp(header,"NSO0",4) && !memcmp(header+0x40,build,sizeof build);
 }
@@ -174,18 +177,20 @@ static void refresh_setup(void) {
     if(last_ready!=ready){status(ready?"":"Add your game files to get started.");last_ready=ready;}
     EnableWindow(g_play, ready && !g_installing); EnableWindow(g_save, !g_installing);
     if (g_setup) {
-        set_text(g_source_text, extracted_folder(source) ? source : ready?"Game files already installed on this PC.":"Optional: an already-decrypted 4.0.1 folder.");
-        set_text(g_keys_text, key_present ? keys : "Select your own prod.keys (required for encrypted packages).");
-        set_text(g_base_text, *base && local_file(base) ? base : ready?"Already installed on this PC.":source_present?"Detected in the extracted game folder.":"Not detected. Add your own base XCI or NSP to gamefiles.");
-        set_text(g_update_text, *update && local_file(update) ? update : update_installed?"4.0.1 already installed on this PC.":source_updated?"4.0.1 detected in the extracted game folder.":"Not detected. Add your own 4.0.1 update NSP to gamefiles.");
-        set_text(g_dlc_text, *dlc && local_file(dlc) ? dlc : pass_installed?"Expansion Pass already installed on this PC.":"Optional: add your own Expansion Pass NSP to gamefiles.");
+        set_path_text(g_source_text, extracted_folder(source) ? source : ready?"Game files already installed on this PC.":"Optional: an already-decrypted 4.0.1 folder.");
+        set_path_text(g_keys_text, key_present ? keys : "Select your own prod.keys (required for encrypted packages).");
+        set_path_text(g_base_text, *base && local_file(base) ? base : ready?"Already installed on this PC.":source_present?"Detected in the extracted game folder.":"Not detected. Add your own base XCI or NSP to gamefiles.");
+        set_path_text(g_update_text, *update && local_file(update) ? update : update_installed?"4.0.1 already installed on this PC.":source_updated?"4.0.1 detected in the extracted game folder.":"Not detected. Add your own 4.0.1 update NSP to gamefiles.");
+        set_path_text(g_dlc_text, *dlc && local_file(dlc) ? dlc : pass_installed?"Expansion Pass already installed on this PC.":"Optional: add your own Expansion Pass NSP to gamefiles.");
     }
 }
-static int choose_folder(HWND owner, char* out) {
-    BROWSEINFOA bi = {0}; bi.hwndOwner = owner; bi.lpszTitle = "Select the folder containing exefs and romfs (or your exported save files)";
+static int choose_folder(HWND owner, char* out) {   /* out: UTF-8 */
+    BROWSEINFOW bi = {0}; bi.hwndOwner = owner; bi.lpszTitle = L"Select the folder containing exefs and romfs (or your exported save files)";
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_USENEWUI;
-    LPITEMIDLIST item = SHBrowseForFolderA(&bi); if (!item) return 0;
-    int ok = SHGetPathFromIDListA(item, out); CoTaskMemFree(item); return ok;
+    LPITEMIDLIST item = SHBrowseForFolderW(&bi); if (!item) return 0;
+    wchar_t w[MAX_PATH] = L""; int ok = SHGetPathFromIDListW(item, w); CoTaskMemFree(item);
+    if (ok) to_utf8(w, out, MAX_PATH * 2);
+    return ok && *out;
 }
 static DWORD WINAPI setup_thread(void* arg) {
     char cmd[MAX_PATH * 5];
@@ -222,16 +227,18 @@ static LRESULT CALLBACK setup_wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
         switch (LOWORD(w)) {
         case IDCANCEL: DestroyWindow(h); return 0;
         case ID_SOURCE:
-            if (choose_folder(h, path)) { WritePrivateProfileStringA("Files", "game", path, g_setup_ini); WritePrivateProfileStringA("Files", "use_folder", "1", g_setup_ini); }
+            if (choose_folder(h, path)) { setup_ini_set("game", path); setup_ini_set("use_folder", "1"); }
             refresh_setup(); return 0;
         case ID_KEYS: case ID_BASE: case ID_UPDATE: case ID_DLC: {
             int id = LOWORD(w);
-            OPENFILENAMEA of = {0}; of.lStructSize = sizeof of; of.hwndOwner = h;
-            of.lpstrFilter = id == ID_KEYS ? "Switch product keys\0prod.keys;*.keys\0All files\0*.*\0" : id == ID_BASE ? "Base game dump\0*.xci;*.nsp;*.xc0;*.ns0\0" : "Switch package\0*.nsp\0";
-            of.lpstrFile = path; of.nMaxFile = sizeof path; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-            if (GetOpenFileNameA(&of)) {
-                WritePrivateProfileStringA("Files", id == ID_KEYS ? "keys" : id == ID_BASE ? "base" : id == ID_UPDATE ? "update" : "dlc", path, g_setup_ini);
-                if (id == ID_BASE || id == ID_UPDATE) WritePrivateProfileStringA("Files", "use_folder", "0", g_setup_ini);
+            wchar_t wpath[MAX_PATH * 2] = L"";
+            OPENFILENAMEW of = {0}; of.lStructSize = sizeof of; of.hwndOwner = h;
+            of.lpstrFilter = id == ID_KEYS ? L"Switch product keys\0prod.keys;*.keys\0All files\0*.*\0" : id == ID_BASE ? L"Base game dump\0*.xci;*.nsp;*.xc0;*.ns0\0" : L"Switch package\0*.nsp\0";
+            of.lpstrFile = wpath; of.nMaxFile = MAX_PATH * 2; of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&of)) {
+                to_utf8(wpath, path, sizeof path);
+                setup_ini_set(id == ID_KEYS ? "keys" : id == ID_BASE ? "base" : id == ID_UPDATE ? "update" : "dlc", path);
+                if (id == ID_BASE || id == ID_UPDATE) setup_ini_set("use_folder", "0");
             }
             refresh_setup(); return 0;
         }
@@ -241,7 +248,7 @@ static LRESULT CALLBACK setup_wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
         case ID_IMPORT_SAVE:
             if (choose_folder(h, path)) {
                 if (MessageBoxA(h, "Import the selected Switch save? Your current PC save will be backed up first. The selected export stays unchanged.", "Import Switch save", MB_OKCANCEL | MB_ICONQUESTION) == IDOK) {
-                    WritePrivateProfileStringA("Files", "save_source", path, g_setup_ini); start_setup("--import-save");
+                    setup_ini_set("save_source", path); start_setup("--import-save");
                 }
             }
             return 0;

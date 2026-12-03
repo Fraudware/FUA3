@@ -815,6 +815,9 @@ int swr_main(int argc, char** argv){
     if(f){ u8 h[0x20]; if(fread(h,1,0x20,f)==0x20 && !memcmp(h,"META",4)){ u32 v; memcpy(&v,h+0x14,4); g_sysres_size=v; } fclose(f); }
     LOG("npdm: system resource %.1f MB\n",g_sysres_size/1048576.0); }
   services_init(); romfs_init();
+#if defined(_WIN32)
+  { extern void ach_init(void); ach_init(); }   /* RecompLauncher achievements (nothing outside RecompLauncher) */
+#endif
   if(g_mod->abi>=2) mua3_costume_slots_init();
   gpu_init();
   video_init(game_title());
