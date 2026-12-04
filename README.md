@@ -1,5 +1,7 @@
 # Fraudware's Ultimate Alliance 3 (FUA3)
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 A native Windows PC version of *Marvel Ultimate Alliance 3: The Black Order* (Switch, version 4.0.1), made by **Fraudware**.
 
 The game's Switch code is recompiled ahead of time into a Windows program, with a Vulkan renderer, PC controls, a launcher, and co-op on one PC or between PCs. No emulator is involved.
@@ -8,7 +10,9 @@ The game's Switch code is recompiled ahead of time into a Windows program, with 
 
 ## For players
 
-Download **FUA3-1.1.0.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
+Download **FUA3-1.1.1.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. To update, unpack a new version over your FUA3 folder: your settings and saves are kept. A PC with 16 GB of RAM is recommended. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
+
+With [RecompLauncher](https://recomplauncher.com), Easy Setup asks for the same files (base game XCI/NSP, the 4.0.1 update NSP and your prod.keys, or an extracted 4.0.1 folder) and runs the same setup without a window; `recomplauncher.json` in the zip describes it.
 
 ### Co-op
 

@@ -380,6 +380,231 @@ def install(source, validate_only=False, module=None):
     say('Installation finished. Open the launcher and Play.')
 
 
+def install_packages(base, update, keys, on_imported=None):
+    """Import the player's base game and 4.0.1 update packages (decrypted here with their prod.keys) and install them.
+    The game code builds in its own process while the game files unpack."""
+    sys.path.insert(0, str(ROOT / 'tools/importer'))
+    import import_packages
+    built = {}
+
+    def start_build(imported):   # called once the update's exefs is in place
+        # its own process, writing into this setup.log: the translation is heavy Python, and in this process
+        # it would hold up the unpacking that runs at the same time
+        sys.stdout.flush()
+        relay = isinstance(sys.stdout, PrepareOutput)   # (RecompLauncher's step: its lines become progress lines)
+        built['proc'] = subprocess.Popen([sys.executable, '-I', '-B', str(ROOT / 'tools/setup_game.py'), '--build-code',
+                                          '--source', str(imported)], cwd=str(ROOT), stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE if relay else sys.stdout,
+                                         stderr=subprocess.STDOUT if relay else sys.stdout, creationflags=0x08000000,
+                                         **({'text': True, 'encoding': 'utf-8', 'errors': 'replace'} if relay else {}))
+        if relay:
+            def pump(stream=built['proc'].stdout, out=sys.stdout):
+                for line in stream:
+                    out.write(line)
+            threading.Thread(target=pump, daemon=True).start()
+    try:
+        source = import_packages.prepare(base, update, keys, ROOT / 'local-import', on_exefs=start_build)
+    except BaseException:
+        if 'proc' in built: built['proc'].kill()
+        raise
+    if on_imported:
+        on_imported()
+    if 'proc' in built:
+        if built['proc'].wait():
+            raise ValueError('Building the game code did not finish; the reason is above in this log.')
+        built['module'] = ROOT / 'setup-work/FUA3_code.dll'
+    install(source, False, built.get('module'))
+
+
+# ---- RecompLauncher's setup step (recomplauncher.json "prepare"): no window, files from the arguments, progress lines
+# on stdout. Only used with --prepare; the FUA3 Launcher's own Game Setup is unchanged.
+
+class WrongInput(Exception):
+    """A file the player picked is the wrong one: RecompLauncher marks that row (input id) with the reason."""
+    def __init__(self, input_id, reason):
+        super().__init__(reason); self.input_id = input_id
+
+
+class PrepareOutput:
+    """setup.log gets every line; RecompLauncher gets each line as 'progress <fraction> <text>'."""
+    def __init__(self, console, log):
+        self.console, self.log, self.fraction, self.part = console, log, 0.0, ''
+        self.lock = threading.Lock()   # (the code build's lines arrive from a second thread)
+
+    def write(self, text):
+        with self.lock:
+            self.log.write(text)
+            self.part += text
+            while '\n' in self.part:
+                line, self.part = self.part.split('\n', 1)
+                line = line.strip()
+                if line:
+                    self.console.write('progress %.2f %s\n' % (self.fraction, line)); self.console.flush()
+        return len(text)
+
+    def flush(self):
+        self.log.flush(); self.console.flush()
+
+    def fileno(self):   # a child process given this as its output writes straight into setup.log
+        return self.log.fileno()
+
+    def raw(self, line):   # a line RecompLauncher reads as it is (the reason a setup stopped, wrong-input)
+        self.log.write(line + '\n'); self.log.flush()
+        self.console.write(line + '\n'); self.console.flush()
+
+
+def step(fraction, text):
+    out = sys.stdout
+    if isinstance(out, PrepareOutput):
+        out.fraction = fraction
+    print(text, flush=True)
+
+
+def code_version():
+    """What the built game code depends on: this release's game exe and the recompiler it ships. RecompLauncher runs the
+    setup step again after every update; the same value means the code in place is current."""
+    h = hashlib.sha256()
+    recompiler = ROOT / 'tools/recompiler'
+    for path in [ROOT / 'FUA3.exe', recompiler / 'mua3_hot.txt', *sorted(recompiler.glob('*.py')),
+                 *sorted((recompiler / 'runtime').glob('*'))]:
+        if path.is_file():
+            h.update(path.name.encode() + b'\0'); h.update(path.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def installed_code_version():
+    try:
+        return json.loads((ROOT / 'installation.json').read_text()).get('code_version')
+    except (OSError, ValueError):
+        return None
+
+
+def game_data_ready():
+    try:
+        validate_game(DATA); return True
+    except (OSError, ValueError):
+        return False
+
+
+def clean_leftover_run():
+    """A setup step that was stopped can leave a background optimisation, its lock and a half-built code folder: end
+    the first, remove the other two. A new build would otherwise race the old one for FUA3_code.dll."""
+    lock = ROOT / 'finish-build.lock'
+    if lock.is_file():
+        try:
+            pid = int(lock.read_text().strip() or '0')
+        except (OSError, ValueError):
+            pid = 0
+        if pid and os.name == 'nt':
+            subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try: lock.unlink()
+        except OSError: pass
+    work = ROOT / 'setup-work'
+    if work.is_dir() and not work.is_symlink() and not work.is_junction():
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def resume_finish_build():
+    """The background optimisation of the newest build, if it was stopped before it finished."""
+    if (ROOT / 'finish-build.lock').exists():
+        return
+    builds = sorted(p for p in ROOT.glob('local-build-*') if (p / 'finish-build.json').is_file())
+    if builds:
+        start_finish_build(builds[-1])
+
+
+def make_app_icon():
+    """The window and taskbar icon from the player's own key art (the FUA3 Launcher makes it after its Game Setup)."""
+    try:
+        subprocess.run([sys.executable, '-I', '-B', str(ROOT / 'tools/make_steam_art.py'), '--icon', str(DATA / 'romfs'),
+                        str(ROOT / 'cache/fua3.ico')], cwd=str(ROOT), stdout=sys.stdout, stderr=sys.stdout,
+                       creationflags=0x08000000 if os.name == 'nt' else 0)
+    except OSError:
+        pass
+
+
+def check_package(path, expected, input_id, what):
+    if not path.is_file():
+        raise WrongInput(input_id, 'That file is gone. Choose ' + what + ' again.')
+    title = nsp_title(path) if path.suffix.lower() in ('.nsp', '.ns0') else None
+    names = {'base': 'the base game', 'update': 'the update', 'dlc': 'the Expansion Pass'}
+    if title and title != expected:
+        raise WrongInput(input_id, 'That file is %s. Choose %s.' % (names[title], what))
+
+
+def prepare(game, update, dlc, keys):
+    """RecompLauncher's setup step. Builds only what is missing or out of date: with the game data in place and the
+    game code built by this release, it ends at once; with the data in place it rebuilds the code from it (no copy
+    needed); otherwise it installs from the player's copy (an extracted 4.0.1 folder, or base + update with keys)."""
+    require_game_closed()
+    version = code_version()
+    if dlc:
+        check_package(dlc, 'dlc', 'dlc', 'your Expansion Pass NSP')
+    have_data = game_data_ready()
+    if have_data and installed_code_version() == version and (ROOT / 'FUA3_code.dll').is_file():
+        add_dlc(dlc, keys)
+        resume_finish_build()
+        step(1, 'Already built'); return
+    clean_leftover_run()
+    (ROOT / 'installation.json').unlink(missing_ok=True)   # written again only once this build has finished
+    if have_data:
+        step(0.05, 'Building the game code from your installed game data (no copy needed)...')
+        module = build_code(DATA)
+        step(0.85, 'Restoring the controller graphics...')
+        repair_controls()
+        os.replace(module, ROOT / module.name)
+        work = module.parent
+        kept = ROOT / ('local-build-' + time.strftime('%Y%m%d-%H%M%S'))
+        work.rename(kept)
+        if (kept / 'finish-build.json').is_file():
+            start_finish_build(kept)
+    elif game is None:
+        raise WrongInput('game', 'Choose your game: an XCI or NSP with the 4.0.1 update and prod.keys, or an extracted 4.0.1 folder.')
+    elif game.is_dir():
+        try:
+            validate_game(game)
+        except ValueError as e:
+            raise WrongInput('game', str(e))
+        step(0.05, 'Installing from your extracted game folder...')
+        install(game)
+    else:
+        check_package(game, 'base', 'game', 'your base game XCI or NSP')
+        if update is None:
+            raise WrongInput('update', 'Choose the 4.0.1 update NSP.')
+        check_package(update, 'update', 'update', 'the 4.0.1 update NSP')
+        if keys is None or not keys.is_file():
+            raise WrongInput('prod', "Choose your Switch's prod.keys.")
+        step(0.05, 'Importing your game: decrypting it with your keys and applying the update...')
+        try:
+            install_packages(game, update, keys, on_imported=lambda: step(0.7, 'Game files unpacked. Finishing the game code...'))
+        except ValueError as e:
+            if 'update' in str(e).lower() and '4.0.1' in str(e):
+                raise WrongInput('update', str(e))
+            raise
+    step(0.92, 'Adding the extras...')
+    add_dlc(dlc, keys)
+    make_app_icon()
+    info = json.loads((ROOT / 'installation.json').read_text()) if (ROOT / 'installation.json').is_file() else {
+        'version': '0.3', 'build_id': BUILD_ID.hex(), 'generated_locally': True}
+    info['code_version'] = version
+    (ROOT / 'installation.json').write_text(json.dumps(info, indent=2))
+    step(1, 'Ready to play')
+
+
+def add_dlc(dlc, keys):
+    if not dlc:
+        return
+    if (DATA / 'aoc/010060700ac51001/romfs.bin').exists():
+        return
+    if keys is None or not keys.is_file():
+        raise WrongInput('prod', "The Expansion Pass NSP needs your Switch's prod.keys.")
+    step(0.94, 'Installing your Expansion Pass...')
+    refuse_linked_destination(DATA / 'aoc')
+    sys.path.insert(0, str(ROOT / 'tools/importer'))
+    import import_packages
+    import_packages.install_dlc(dlc, keys, DATA)
+
+
 def save_files(source):
     source = Path(source).resolve(strict=True)
     if not source.is_dir():
@@ -430,8 +655,15 @@ def main():
     p.add_argument('--repair-controls', action='store_true'); p.add_argument('--finish-build', action='store_true')
     p.add_argument('--build-code', action='store_true')
     p.add_argument('--source', type=Path)
+    # RecompLauncher's setup step: --prepare --game=<XCI/NSP or extracted folder> [--update=<NSP>] [--dlc=<NSP>]
+    # [--prod-keys=<prod.keys>]
+    p.add_argument('--prepare', action='store_true')
+    p.add_argument('--game', type=Path); p.add_argument('--update', type=Path); p.add_argument('--dlc', type=Path)
+    p.add_argument('--prod-keys', type=Path)
     args = p.parse_args()
-    if args.build_code:
+    if args.prepare:
+        prepare(args.game, args.update, args.dlc, args.prod_keys)
+    elif args.build_code:
         build_code(args.source)
     elif args.finish_build:
         finish_build(args.source)
@@ -458,27 +690,7 @@ def main():
                 raise ValueError('Select your own prod.keys before importing encrypted game packages.')
             if args.validate_only:
                 raise ValueError('Package validation needs extraction; choose Install to import your files locally.')
-            sys.path.insert(0, str(ROOT / 'tools/importer'))
-            import import_packages
-            built = {}
-
-            def start_build(imported):   # called once the update's exefs is in place
-                # its own process, writing into this setup.log: the translation is heavy Python, and in this process
-                # it would hold up the unpacking that runs at the same time
-                sys.stdout.flush()
-                built['proc'] = subprocess.Popen([sys.executable, '-I', '-B', str(ROOT / 'tools/setup_game.py'), '--build-code',
-                                                  '--source', str(imported)], cwd=str(ROOT), stdin=subprocess.DEVNULL,
-                                                 stdout=sys.stdout, stderr=sys.stdout, creationflags=0x08000000)
-            try:
-                source = import_packages.prepare(base, update, keys, ROOT / 'local-import', on_exefs=start_build)
-            except BaseException:
-                if 'proc' in built: built['proc'].kill()
-                raise
-            if 'proc' in built:
-                if built['proc'].wait():
-                    raise ValueError('Building the game code did not finish; the reason is above in this log.')
-                built['module'] = ROOT / 'setup-work/FUA3_code.dll'
-            install(source, args.validate_only, built.get('module'))
+            install_packages(base, update, keys)
             if selected_package('dlc'):
                 add_expansion_pass()
             return
@@ -502,6 +714,24 @@ if __name__ == '__main__' and '--build-code' in sys.argv:
     except BaseException as exc:
         print('Setup stopped:', str(exc), flush=True)
         raise SystemExit(1)
+elif __name__ == '__main__' and '--prepare' in sys.argv:
+    # RecompLauncher: no window, never asks anything; progress lines on stdout (UTF-8), everything also in setup.log.
+    # The reason a setup stopped is printed last, as a plain line.
+    console = sys.stdout
+    console.reconfigure(encoding='utf-8', line_buffering=True)
+    with (ROOT / 'setup.log').open('w', encoding='utf-8', buffering=1) as log:
+        out = sys.stdout = sys.stderr = PrepareOutput(console, log)
+        try:
+            main()
+        except WrongInput as exc:
+            out.raw('wrong-input %s %s' % (exc.input_id, exc))
+            raise SystemExit(2)
+        except Exception as exc:
+            out.raw('The full log is setup.log in the game folder.')
+            out.raw('Setup stopped: %s' % exc)
+            raise SystemExit(1)
+        finally:
+            sys.stdout = sys.stderr = console   # (exit flushes sys.stdout: not the log closed here)
 elif __name__ == '__main__':
     # No key contents are read or printed by this installer. Logs stay local.
     # the background build keeps its own log, so it never overwrites the install's setup.log

@@ -182,7 +182,10 @@ static void ini_apply(const char* k, const char* v){
     backend_ini(k,v); }
 void ini_load(const char* path){
   FILE* f=fopen(path,"r"); if(!f) return; char ln[1200];
-  while(fgets(ln,sizeof ln,f)){ char* eq=strchr(ln,'='); if(!eq||ln[0]==';'||ln[0]=='#'||ln[0]=='[') continue; *eq=0; char* v=eq+1; char* nl=strpbrk(v,"\r\n"); if(nl) *nl=0;
+  int first=1;
+  while(fgets(ln,sizeof ln,f)){
+    if(first){ first=0; if(!memcmp(ln,"\xEF\xBB\xBF",3)) memmove(ln,ln+3,strlen(ln+3)+1); }   /* a UTF-8 BOM (PowerShell's utf8) */
+    char* eq=strchr(ln,'='); if(!eq||ln[0]==';'||ln[0]=='#'||ln[0]=='[') continue; *eq=0; char* v=eq+1; char* nl=strpbrk(v,"\r\n"); if(nl) *nl=0;
     char* k=ln; while(*k==' '||*k=='\t') k++; char* ke=k+strlen(k); while(ke>k && (ke[-1]==' '||ke[-1]=='\t')) *--ke=0; while(*v==' '||*v=='\t') v++;
     { char* ve=v+strlen(v); while(ve>v && (ve[-1]==' '||ve[-1]=='\t')) *--ve=0; }
     const char* kn=ini_norm(k);
@@ -308,11 +311,17 @@ void ini_set(const char* k, const char* v){ ini_store(k,v); g_ini_dirty=1; }
 /* the PC Settings menu: a value as the ini has it, and a change applied at once (as a hand edit of the ini would be) */
 const char* ini_value(const char* k, const char* def){ return ini_get(k,def); }
 void ini_set_apply(const char* k, const char* v){ ini_store(k,v); ini_apply(k,v); g_ini_dirty=1; }
-void ini_open(const char* path){ strncpy(g_ini_path,path,sizeof g_ini_path-1); ini_load(path); ini_write(); }
+/* <name>.default.ini (shipped in the release) first, then the player's <name>.ini over it. Releases never ship
+   <name>.ini, so unpacking an update over the folder (RecompLauncher, or by hand) keeps the player's settings. */
+static void ini_load_layers(const char* path){
+  char def[1450]; size_t n=strlen(path);
+  if(n>4 && !strcmp(path+n-4,".ini")){ snprintf(def,sizeof def,"%.*s.default.ini",(int)(n-4),path); ini_load(def); }
+  ini_load(path); }
+void ini_open(const char* path){ strncpy(g_ini_path,path,sizeof g_ini_path-1); ini_load_layers(path); ini_write(); }
 /* ini edited while running: reload and apply what we can live */
 void ini_poll(void){
   if(!g_ini_path[0]) return; if(g_ini_dirty){ g_ini_dirty=0; ini_write(); return; } u64 m=file_mtime(g_ini_path); if(!m || m==g_ini_mtime) return;
-  g_ini_mtime=m; g_ini_n=0; ini_load(g_ini_path); LOG("settings: %s reloaded\n",g_ini_path); ini_write(); }
+  g_ini_mtime=m; g_ini_n=0; ini_load_layers(g_ini_path); LOG("settings: %s reloaded\n",g_ini_path); ini_write(); }
 
 /* ============================================================ present */
 static u32* g_frame; static int g_fw, g_fh; static PMutex g_flock;
@@ -797,6 +806,22 @@ int swr_main(int argc, char** argv){
     extern void swr_las_prepare_before_play(const char*); char exe[1400]; snprintf(exe,sizeof exe,"%s%s.exe",g_exedir,g_exename);
     swr_las_prepare_before_play(exe); }
 #endif
+#endif
+#ifdef _WIN32
+  /* FUA3 uses about 9 GB of RAM while playing (6 GB of game memory, plus the renderer's copies, shaders and the
+     game code). An 8 GB PC runs out and the game crashes with "invalid memory access", which says nothing useful:
+     say so before the game starts. Asked once; "continue" is remembered (low_ram_ok=1). */
+  { MEMORYSTATUSEX ms; memset(&ms,0,sizeof ms); ms.dwLength=sizeof ms;
+    if(GlobalMemoryStatusEx(&ms)){
+      double gb=ms.ullTotalPhys/1073741824.0;
+      LOG("PC memory: %.1f GB installed, %.1f GB free\n",gb,ms.ullAvailPhys/1073741824.0);
+      if(gb<11.5 && strcmp(ini_get("low_ram_ok","0"),"1")){
+        char msg[700];
+        snprintf(msg,sizeof msg,"This PC has %.0f GB of memory (RAM).\n\nFUA3 uses about 9 GB while playing, so 16 GB is "
+                 "recommended. With %.0f GB the game will probably run out of memory and close.\n\nClosing other programs "
+                 "(browsers especially) gives it the best chance.\n\nStart anyway?",gb,gb);
+        if(MessageBoxA(NULL,msg,"FUA3 - not enough memory",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON1)!=IDYES) exit(0);
+        ini_set("low_ram_ok","1"); } } }
 #endif
   pm_init(&g_hint_lock); pm_init(&g_flock);
   plat_install_crash_handler();

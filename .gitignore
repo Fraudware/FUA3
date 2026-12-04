@@ -23,6 +23,8 @@
 *.rdc
 *.bin
 *.ini
+# (the release's starting settings: no personal values)
+!tools/launcher/FUA3.default.ini
 __pycache__/
 MUA3-4.0.1-decrypted/
 MUA3_data/

@@ -1,5 +1,17 @@
-FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.0
+FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.1
 Made by Fraudware.
+
+NEW IN 1.1.1:
+- Fixed "The game crashed (invalid memory access)" when starting the game. The
+  game now gets 6 GB of memory automatically (the Switch's 3.2 GB runs out on
+  PC). Nothing to set: memory_gb=0 (automatic) in FUA3.ini now means 6 GB.
+- On a PC with less than 12 GB of RAM, FUA3 says so before the game starts.
+  FUA3 uses about 9 GB while playing; 16 GB is recommended.
+- Updating no longer resets your settings. The zip carries FUA3.default.ini
+  instead of FUA3.ini, so unpacking a new version over your FUA3 folder keeps
+  your settings, co-op name and room password.
+- Easy Setup with RecompLauncher (recomplauncher.com): recomplauncher.json
+  describes the setup, settings and saves.
 
 NEW IN 1.1.0:
 - The launcher finds your base game and update even when their file names hold

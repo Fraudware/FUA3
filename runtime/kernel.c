@@ -502,6 +502,9 @@ static u64 mem_total(void){
   if(g_opt_mem_gb>=6) return 0x14D500000ull;
   if(g_opt_mem_gb>=4 || g_opt_mem_gb<0) return 0xCD500000ull;
   if(g_title_id==0x0100F2C0115B6000ull) return 0x14D500000ull;     /* Tears of the Kingdom */
+  /* Marvel Ultimate Alliance 3: the console's 3.2 GB runs out on PC ("used nearly all of its memory" crashes, even
+     5.3 of 5.3 GB once), and every tested run used 6 GB. Automatic (0) gives it 6; memory_gb=4 still forces 3.2. */
+  if(g_title_id==0x010060700AC50000ull) return 0x14D500000ull;
   return 0xCD500000ull; }
 /* svcMapPhysicalMemory pages count as used, like on hw */
 static u64 g_phys_mapped;

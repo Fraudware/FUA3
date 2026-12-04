@@ -55,7 +55,7 @@ foreach ($kind in @('Xbox Series', 'PlayStation Series')) {
     New-Item -ItemType Directory -Force "$packageRoot\tools\controller-art\$kind" | Out-Null
     Copy-Item -LiteralPath "$workspaceRoot\tools\kenney-input-prompts\extracted\$kind\Vector" -Destination "$packageRoot\tools\controller-art\$kind" -Recurse
 }
-Copy-Item -LiteralPath "$PSScriptRoot\launcher.c", "$PSScriptRoot\setup.inc", "$PSScriptRoot\comic_ui.inc", "$PSScriptRoot\detect_files.inc", "$PSScriptRoot\stone_art.inc", "$PSScriptRoot\mods_dialog.inc", "$PSScriptRoot\pad_nav.inc" -Destination "$packageRoot\tools"
+Copy-Item -LiteralPath "$PSScriptRoot\launcher.c", "$PSScriptRoot\setup.inc", "$PSScriptRoot\comic_ui.inc", "$PSScriptRoot\detect_files.inc", "$PSScriptRoot\stone_art.inc", "$PSScriptRoot\mods_dialog.inc", "$PSScriptRoot\pad_nav.inc", "$PSScriptRoot\online_dialog.inc", "$PSScriptRoot\upath.inc" -Destination "$packageRoot\tools"
 New-Item -ItemType Directory -Force "$packageRoot\tools\importer\hactool" | Out-Null
 Copy-Item -LiteralPath "$workspaceRoot\refs\astral-chain-recomp\tools\extract.py" -Destination "$packageRoot\tools\importer\astral_extract.py"
 Copy-Item -LiteralPath "$PSScriptRoot\import_packages.py" -Destination "$packageRoot\tools\importer\import_packages.py"
@@ -93,13 +93,19 @@ $sitePackages = "$workspaceRoot\tools\python-site-packages"
 if ($LASTEXITCODE -ge 8) { throw 'site-packages copy failed' }
 Copy-Item -Path "$sitePackages\*._pth" -Destination "$packageRoot\tools\python" -Force
 # No machine-specific preferences, test controls, proprietary frame-generation DLLs or paths.
-$settings = Get-Content -LiteralPath "$PSScriptRoot\FUA3.ini" -Raw  # (the starting settings; the game fills in the rest)
+$settings = Get-Content -LiteralPath "$PSScriptRoot\FUA3.default.ini" -Raw  # (the starting settings; the game fills in the rest)
 $settings = $settings -replace '(?m)^lsfg=1\s*$', 'lsfg=0'
 $settings = $settings -replace '(?m)^launcher_pad_(model|colour)=.*\r?\n?', ''
 $settings = $settings -replace '(?m)^launcher_profile=.*\r?\n?', ''
 $settings = $settings -replace '(?m)^docked=.*$', 'docked=1'   # TV mode; the size comes from render_height (0 = match the screen)
 if ($settings -notmatch '(?m)^render_height=') { $settings += "`r`nrender_height=0`r`n" }
-Set-Content -LiteralPath "$packageRoot\FUA3.ini" -Value $settings -Encoding utf8
+# Shipped as FUA3.default.ini, never FUA3.ini: an update unpacked over the folder (RecompLauncher does this) would
+# replace the player's FUA3.ini and reset their settings. The game loads the defaults under FUA3.ini, and the
+# launcher makes FUA3.ini from them on its first start.
+# (UTF-8 without a BOM: the launcher's reader saw a BOM as part of the first key)
+[IO.File]::WriteAllText("$packageRoot\FUA3.default.ini", $settings, (New-Object Text.UTF8Encoding $false))
+# RecompLauncher reads this from the top of the release zip (Easy Setup, settings, saves): every release carries it
+Copy-Item -LiteralPath "$repoRoot\recomplauncher.json" -Destination "$packageRoot\recomplauncher.json"
 Copy-Item -LiteralPath "$PSScriptRoot\PUBLIC-README.txt" -Destination "$packageRoot\README.txt"
 Copy-Item -LiteralPath "$PSScriptRoot\PUBLIC-README.txt" -Destination "$packageRoot\Support\START HERE.txt"
 Copy-Item -LiteralPath "$releaseRoot\Support\REPORT TEMPLATE.txt" -Destination "$packageRoot\Support\REPORT TEMPLATE.txt"

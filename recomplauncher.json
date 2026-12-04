@@ -1,0 +1,122 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Fraudware's Ultimate Alliance 3",
+  "repo": "Fraudware/FUA3",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your base game (.xci or .nsp, with keys), or an extracted 4.0.1 folder",
+      "help": "Your own dump. With an XCI or NSP, Setup also needs the 4.0.1 update and your prod.keys. A folder must already be decrypted, with exefs and the updated romfs.",
+      "formats": [
+        { "type": "file", "extensions": ["xci", "nsp", "xc0", "ns0"], "requires": ["update", "prod"] },
+        { "type": "folder" }
+      ]
+    },
+    {
+      "id": "update",
+      "label": "The 4.0.1 update (.nsp)",
+      "help": "FUA3 needs version 4.0.1. Setup applies it to your base game.",
+      "role": "update",
+      "formats": [{ "type": "file", "extensions": ["nsp"] }]
+    },
+    {
+      "id": "dlc",
+      "label": "The Expansion Pass (.nsp)",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["nsp"], "requires": ["prod"] }]
+    },
+    {
+      "id": "prod",
+      "label": "Your Switch's prod.keys",
+      "help": "From your own console. Read only on your PC to decrypt your game.",
+      "role": "key",
+      "formats": [{ "type": "file", "extensions": ["keys"] }]
+    }
+  ],
+  "start": {
+    "program": ["FUA3.exe"]
+  },
+  "prepare": {
+    "program": ["tools/python/python.exe"],
+    "args": [
+      "-I", "-B", "{install}/tools/setup_game.py", "--prepare",
+      "--game={input:game}", "--update={input:update}", "--dlc={input:dlc}", "--prod-keys={input:prod}"
+    ],
+    "label": "Decrypting your game and building its code on your PC",
+    "done": ["{install}/FUA3_code.dll", "{install}/FUA3_data/exefs/main"],
+    "keeps_copy": true
+  },
+  "saves": ["{install}/FUA3_data/save"],
+  "config": [
+    { "id": "main", "format": "ini", "file": [{ "path": "{install}/FUA3.ini" }] }
+  ],
+  "folders": {
+    "logs": [{ "path": "{install}" }],
+    "mods": [{ "path": "{install}/mods" }],
+    "captures": [{ "path": "{install}/captures" }]
+  },
+  "settings": [
+    {
+      "id": "display", "label": "Display",
+      "help": "Fullscreen fills your screen. F11 or Alt+Enter switches in game.",
+      "choices": [
+        { "label": "Fullscreen", "set": { "Display/fullscreen": "1" } },
+        { "label": "Windowed", "set": { "Display/fullscreen": "0" } }
+      ],
+      "defaults": { "Display/fullscreen": "1" }
+    },
+    {
+      "id": "resolution", "label": "Resolution",
+      "help": "What the game draws at. Match screen goes up to 4K; lower sizes run faster.",
+      "choices": [
+        { "label": "Match screen (up to 4K)", "set": { "Graphics/render_height": "0" } },
+        { "label": "3840 x 2160 (4K)", "set": { "Display/window_size": "3840x2160", "Graphics/render_height": "2160" } },
+        { "label": "2560 x 1440", "set": { "Display/window_size": "2560x1440", "Graphics/render_height": "1440" } },
+        { "label": "1920 x 1080", "set": { "Display/window_size": "1920x1080", "Graphics/render_height": "1080" } },
+        { "label": "1600 x 900 (faster)", "set": { "Display/window_size": "1600x900", "Graphics/render_height": "900" } },
+        { "label": "1280 x 720 (fastest)", "set": { "Display/window_size": "1280x720", "Graphics/render_height": "720" } }
+      ],
+      "defaults": { "Graphics/render_height": "0", "Display/window_size": "1280x720" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync",
+      "help": "On stops tearing with low delay. Off has the lowest delay but may tear.",
+      "choices": [
+        { "label": "On", "set": { "Performance/vsync": "on" } },
+        { "label": "Off (may tear)", "set": { "Performance/vsync": "off" } }
+      ],
+      "defaults": { "Performance/vsync": "on" }
+    },
+    {
+      "id": "movies", "label": "Movies",
+      "help": "Smooth plays the story movies at 60 FPS. Original keeps them at 30.",
+      "choices": [
+        { "label": "Smooth / 60 FPS", "set": { "Other/launcher_movie_smoothing": "1" } },
+        { "label": "Original / 30 FPS", "set": { "Other/launcher_movie_smoothing": "0" } }
+      ],
+      "defaults": { "Other/launcher_movie_smoothing": "1" }
+    },
+    {
+      "id": "language", "label": "Language",
+      "help": "The game's language. Applies the next time the game starts.",
+      "choices": [
+        { "label": "English", "set": { "Display/language": "1" } },
+        { "label": "French", "set": { "Display/language": "2" } },
+        { "label": "German", "set": { "Display/language": "3" } },
+        { "label": "Italian", "set": { "Display/language": "4" } },
+        { "label": "Spanish", "set": { "Display/language": "5" } },
+        { "label": "Japanese", "set": { "Display/language": "0" } },
+        { "label": "Korean", "set": { "Display/language": "7" } },
+        { "label": "Chinese (Traditional)", "set": { "Display/language": "11" } },
+        { "label": "Chinese (Simplified)", "set": { "Display/language": "6" } }
+      ],
+      "defaults": { "Display/language": "1" }
+    }
+  ],
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "open": "mods" },
+    { "id": "captures", "label": "Screenshots and Videos", "help": "Screenshots you take in game.","open": "captures" }
+  ]
+}

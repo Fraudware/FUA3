@@ -677,6 +677,12 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show) {
     if (slash) slash[1] = 0;
     migrate_old_names(g_dir);
     snprintf(g_ini, sizeof g_ini, "%s%s", g_dir, INI_NAME);
+    {   /* releases ship FUA3.default.ini, never FUA3.ini (an update unpacked over the folder would reset the player's
+           settings): the first start makes FUA3.ini from it. The game also reads the defaults under FUA3.ini. */
+        char def[MAX_PATH + 40];
+        snprintf(def, sizeof def, "%s%s.default.ini", g_dir, GAME_NAME);
+        if (GetFileAttributesA(g_ini) == INVALID_FILE_ATTRIBUTES) CopyFileA(def, g_ini, TRUE);
+    }
     snprintf(g_setup_ini, sizeof g_setup_ini, "%slauncher-setup.ini", g_dir);
     setup_ini_unicode();   /* game file paths with Unicode characters (setup.inc) */
     INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_STANDARD_CLASSES};
