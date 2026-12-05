@@ -342,6 +342,8 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
     srcs += [os.path.join(RT, 'host1x.c')]
     cmd = [cc, '-O' + opt, '-w', '-fno-strict-aliasing', '-Wl,-S', '-I', RT, '-I', os.path.join(RT, 'bcn'), '-I', os.path.join(RT, 'spvc'), '-I', os.path.join(RT, 'oh264', 'include')] + srcs + ['-o', out]
     if native_vk_include: cmd += ['-DSWR_NATIVE_VK', '-I', native_vk_include]
+    # source paths in __FILE__ (asserts) and debug info are written relative: no build-machine folder in the program
+    cmd += ['-ffile-prefix-map=' + HERE + os.sep + '=', '-ffile-prefix-map=' + HERE.replace('\\', '/') + '/=']
     if target_win: cmd += ['-DRC_DISABLE_LUA', '-I', os.path.join(rl_ach, 'include'), '-I', os.path.join(rl_ach, 'third_party', 'rcheevos', 'include'),
                            '-I', os.path.join(rl_ach, 'third_party', 'rcheevos', 'src'), '-I', os.path.join(rl_ach, 'third_party', 'cjson')]
     # direct Vulkan through the imported LAS NVN renderer (runtime/las/build_backend.ps1 makes the archive first)

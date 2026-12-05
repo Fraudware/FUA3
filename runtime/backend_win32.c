@@ -50,6 +50,25 @@ void backend_ini(const char* k, const char* v){
 }
 int video_has_gl(void){ return 1; }
 void win_fatal_box(const char* msg){ MessageBoxA(g_hwnd,msg,"FUA3",MB_OK|MB_ICONERROR); }
+/* The crash window (fatal): offers REPORT A PROBLEM. tools/make_report.py (bundled Python) packs the logs into one
+   zip in the install's logs folder with personal details removed and opens a GitHub issue; nothing is sent by itself. */
+void win_crash_box(const char* msg){
+  char dir[MAX_PATH], py[MAX_PATH+40], script[MAX_PATH+40], text[4600];
+  DWORD n=GetModuleFileNameA(NULL,dir,MAX_PATH); char* s=n&&n<MAX_PATH?strrchr(dir,'\\'):NULL;
+  if(s) s[1]=0;
+  snprintf(py,sizeof py,"%stools\\python\\python.exe",dir); snprintf(script,sizeof script,"%stools\\make_report.py",dir);
+  int can=s && GetFileAttributesA(py)!=INVALID_FILE_ATTRIBUTES && GetFileAttributesA(script)!=INVALID_FILE_ATTRIBUTES;
+  if(!can){ win_fatal_box(msg); return; }
+  if(g_hwnd) ShowWindow(g_hwnd,SW_MINIMIZE);   /* (a fullscreen game window would hide the question) */
+  snprintf(text,sizeof text,"%s\n\nMake a problem report? It saves the game's logs to one file in the logs folder of your FUA3 folder "
+           "(your user name and PC name removed) and opens the page to send it to the developer.",msg);
+  if(MessageBoxA(NULL,text,"FUA3 crashed",MB_YESNO|MB_ICONERROR|MB_TOPMOST|MB_SETFOREGROUND)!=IDYES) return;
+  fflush(NULL);  /* (the logs on disk must have the crash in them) */
+  char cmd[3*MAX_PATH+200]; snprintf(cmd,sizeof cmd,"\"%s\" -I -B \"%s\" --crash",py,script);
+  STARTUPINFOA si={sizeof si}; PROCESS_INFORMATION pi;
+  if(CreateProcessA(NULL,cmd,NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,dir,&si,&pi)){
+    WaitForSingleObject(pi.hProcess,60000); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+}
 
 /* ---------------------------------------------------------------- XInput, loaded dynamically */
 typedef struct { WORD wButtons; BYTE bLeftTrigger, bRightTrigger; SHORT sThumbLX, sThumbLY, sThumbRX, sThumbRY; } XGP;

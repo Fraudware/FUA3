@@ -10,7 +10,9 @@ The game's Switch code is recompiled ahead of time into a Windows program, with 
 
 ## For players
 
-Download **FUA3-1.1.2.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. To update, unpack a new version over your FUA3 folder: your settings and saves are kept. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
+Download **FUA3-1.1.3.zip** from the [Releases page](../../releases/latest), unpack it, run **FUA3 Launcher.exe** and follow Game Setup. To update, unpack a new version over your FUA3 folder: your settings and saves are kept. The zip's `README.txt` covers settings, mods, Add to Steam and online co-op.
+
+Found a problem? Click **REPORT A PROBLEM** in the launcher (the crash window offers it too). It packs the game's logs into one zip, with your user name and PC name removed, and opens a new issue here with your PC details filled in.
 
 With [RecompLauncher](https://recomplauncher.com), Easy Setup asks for the same files (base game XCI/NSP, the 4.0.1 update NSP and your prod.keys, or an extracted 4.0.1 folder) and runs the same setup without a window; `recomplauncher.json` in the zip describes it.
 

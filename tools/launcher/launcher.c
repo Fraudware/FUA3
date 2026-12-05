@@ -553,6 +553,7 @@ static void add_to_steam(void) {
 #include "mods_dialog.inc"
 #define ID_ONLINE 312
 #include "online_dialog.inc"
+#include "report.inc"
 #include "pad_nav.inc"
 static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -594,6 +595,7 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_COMMAND:
         if (LOWORD(w) == ID_MODS) { open_mods(); return 0; }
     if (LOWORD(w) == ID_ONLINE) { open_online(); return 0; }
+        if (LOWORD(w) == ID_REPORT) { report_problem(); return 0; }
         if (LOWORD(w) == ID_SETTINGS) { open_settings(1); return 0; }
         if (LOWORD(w) == ID_MAIN_IMPORT) { setup_wnd(h,WM_COMMAND,ID_IMPORT_SAVE,0); return 0; }
         if (LOWORD(w) >= ID_STONE_BASE && LOWORD(w) <= ID_STONE_KEYS) { if (!g_installing) open_setup(); return 0; }
@@ -725,6 +727,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show) {
     make("BUTTON","ADD TO STEAM",BS_OWNERDRAW|WS_TABSTOP,314,665,160,34,ID_STEAM);
     make("BUTTON","MODS",BS_OWNERDRAW|WS_TABSTOP,484,665,105,34,ID_MODS);
     make("BUTTON","ONLINE",BS_OWNERDRAW|WS_TABSTOP,599,665,120,34,ID_ONLINE);
+    make("BUTTON","REPORT A PROBLEM",BS_OWNERDRAW|WS_TABSTOP,729,665,190,34,ID_REPORT);
     g_status=make("STATIC","",SS_LEFT,30,714,1060,28,0);
     open_settings(0);
     refresh_setup();

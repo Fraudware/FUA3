@@ -32,7 +32,8 @@ void fatal(const char* fmt, ...){
   char buf[4096]; va_list ap; va_start(ap,fmt); vsnprintf(buf,sizeof buf,fmt,ap); va_end(ap);
   logf_(0,"FATAL: %s\n",buf);
 #if defined(_WIN32)
-  { extern void win_fatal_box(const char*); win_fatal_box(buf); }
+  fflush(NULL);
+  { extern void win_crash_box(const char*); win_crash_box(buf); }
 #elif !defined(__ANDROID__)
   { char m[4400]; snprintf(m,sizeof m,"%s\n\nDetails are in %s.log",buf,g_exename); plat_message(m,1,1); }
 #endif

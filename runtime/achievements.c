@@ -14,7 +14,7 @@
 #include <string.h>
 
 #define FUA3_ACH_GAME "fua3"
-#define FUA3_ACH_VERSION "1.1.0"
+#define FUA3_ACH_VERSION "1.1.3"
 
 static volatile int g_on;
 static PMutex g_lock;

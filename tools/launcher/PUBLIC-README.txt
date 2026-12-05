@@ -1,5 +1,13 @@
-FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.2
+FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.3
 Made by Fraudware.
+
+NEW IN 1.1.3:
+- REPORT A PROBLEM: a new launcher button. If the game crashes, the crash window
+  also offers it. It puts the game's logs and settings in one zip in the logs
+  folder of your FUA3 folder and opens a GitHub issue with your PC details
+  (Windows, CPU, graphics card, RAM) filled in. Describe the problem and drag
+  the zip in. Your Windows user name, PC name, personal folders and online
+  co-op details are removed from the zip. Nothing is sent unless you send it.
 
 NEW IN 1.1.2:
 - The game's memory limit now follows your PC: FUA3 picks it from what your PC
@@ -157,7 +165,7 @@ If an older install lacks the accepted controller fixes, close the game and use
 Game Setup > Restore controller fixes. This does not rebuild the game or change
 your original RomFS or save. Xbox One black / PlayStation DualSense artwork is used.
 The public first-install build path is experimental and has not been tested to
-gameplay on another PC. Report reproducible issues using the included template.
+gameplay on another PC. Report problems with REPORT A PROBLEM in the launcher.
 
 This is an unofficial fan project. No automatic uploads or telemetry. Do not
 share keys, game files, save files or unredacted personal logs in issue reports.

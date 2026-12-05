@@ -40,4 +40,5 @@ void frontend_frame(void){
 }
 #if defined(_WIN32)
 void win_fatal_box(const char* msg){ MessageBoxA(NULL,msg,"SwitchRecomp",MB_OK|MB_ICONERROR); }
+void win_crash_box(const char* msg){ win_fatal_box(msg); }
 #endif

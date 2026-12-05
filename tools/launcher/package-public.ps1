@@ -45,6 +45,9 @@ foreach ($filename in @('switchrecomp.py','codegen.py','a64.py','nxloader.py','p
 Copy-Item -LiteralPath "$PSScriptRoot\mua3_hot.txt" -Destination "$packageRoot\tools\recompiler\mua3_hot.txt"
 foreach ($filename in @('cpu.h','cpu_helpers.c')) { Copy-Item -LiteralPath "$repoRoot\runtime\$filename" -Destination "$packageRoot\tools\recompiler\runtime\$filename" }
 Copy-Item -LiteralPath "$PSScriptRoot\setup_game.py" -Destination "$packageRoot\tools\setup_game.py"
+# REPORT A PROBLEM (launcher button and crash window): logs into one zip in logs\, opens a GitHub issue
+Copy-Item -LiteralPath "$PSScriptRoot\make_report.py" -Destination "$packageRoot\tools\make_report.py"
+[IO.File]::WriteAllText("$packageRoot\tools\fua3-version.txt", "$Version`n", (New-Object Text.UTF8Encoding $false))
 Copy-Item -LiteralPath "$repoRoot\tools\make_mua3_prompts.py" -Destination "$packageRoot\tools\make_mua3_prompts.py"
 # Add to Steam's library artwork: made on the player's PC from their own game's key art and logo (no art ships)
 Copy-Item -LiteralPath "$repoRoot\tools\make_steam_art.py" -Destination "$packageRoot\tools\make_steam_art.py"
@@ -55,7 +58,7 @@ foreach ($kind in @('Xbox Series', 'PlayStation Series')) {
     New-Item -ItemType Directory -Force "$packageRoot\tools\controller-art\$kind" | Out-Null
     Copy-Item -LiteralPath "$workspaceRoot\tools\kenney-input-prompts\extracted\$kind\Vector" -Destination "$packageRoot\tools\controller-art\$kind" -Recurse
 }
-Copy-Item -LiteralPath "$PSScriptRoot\launcher.c", "$PSScriptRoot\setup.inc", "$PSScriptRoot\comic_ui.inc", "$PSScriptRoot\detect_files.inc", "$PSScriptRoot\stone_art.inc", "$PSScriptRoot\mods_dialog.inc", "$PSScriptRoot\pad_nav.inc", "$PSScriptRoot\online_dialog.inc", "$PSScriptRoot\upath.inc" -Destination "$packageRoot\tools"
+Copy-Item -LiteralPath "$PSScriptRoot\launcher.c", "$PSScriptRoot\setup.inc", "$PSScriptRoot\comic_ui.inc", "$PSScriptRoot\detect_files.inc", "$PSScriptRoot\stone_art.inc", "$PSScriptRoot\mods_dialog.inc", "$PSScriptRoot\pad_nav.inc", "$PSScriptRoot\online_dialog.inc", "$PSScriptRoot\upath.inc", "$PSScriptRoot\report.inc" -Destination "$packageRoot\tools"
 New-Item -ItemType Directory -Force "$packageRoot\tools\importer\hactool" | Out-Null
 Copy-Item -LiteralPath "$workspaceRoot\refs\astral-chain-recomp\tools\extract.py" -Destination "$packageRoot\tools\importer\astral_extract.py"
 Copy-Item -LiteralPath "$PSScriptRoot\import_packages.py" -Destination "$packageRoot\tools\importer\import_packages.py"
