@@ -502,9 +502,26 @@ static u64 mem_total(void){
   if(g_opt_mem_gb>=6) return 0x14D500000ull;
   if(g_opt_mem_gb>=4 || g_opt_mem_gb<0) return 0xCD500000ull;
   if(g_title_id==0x0100F2C0115B6000ull) return 0x14D500000ull;     /* Tears of the Kingdom */
-  /* Marvel Ultimate Alliance 3: the console's 3.2 GB runs out on PC ("used nearly all of its memory" crashes, even
-     5.3 of 5.3 GB once), and every tested run used 6 GB. Automatic (0) gives it 6; memory_gb=4 still forces 3.2. */
-  if(g_title_id==0x010060700AC50000ull) return 0x14D500000ull;
+  /* Marvel Ultimate Alliance 3: the console's 3.2 GB runs out on PC ("used nearly all of its memory" crashes), and
+     every tested run used 6 GB. Automatic (0) gives it up to 6, but never more than this PC can back: the game
+     claims its pools at start (Windows counts them against RAM + page file even before they are used), so a PC
+     that can't back 6 gets what it can, never less than the console's 3.2. Worked out once: the game sizes its
+     pools from the first answer and the number must not change afterwards. memory_gb=4/6/8 still force a size. */
+  if(g_title_id==0x010060700AC50000ull){
+    static u64 pick;
+    if(!pick){
+      const u64 want=0x14D500000ull, console=0xCD500000ull, margin=1ull<<30;   /* margin: FUA3's own renderer and code */
+      pick=want;
+#ifdef _WIN32
+      MEMORYSTATUSEX ms; memset(&ms,0,sizeof ms); ms.dwLength=sizeof ms;
+      if(GlobalMemoryStatusEx(&ms) && ms.ullAvailPageFile<want+margin){
+        u64 fit= ms.ullAvailPageFile>margin? (ms.ullAvailPageFile-margin)&~0x1FFFFFull : 0;
+        pick= fit>console? fit : console; }
+      LOG("memory: the game gets %llu MB (Windows can give %llu MB more: RAM %llu MB + page file)\n",
+          (unsigned long long)(pick>>20),(unsigned long long)(ms.ullAvailPageFile>>20),(unsigned long long)(ms.ullTotalPhys>>20));
+#endif
+    }
+    return pick; }
   return 0xCD500000ull; }
 /* svcMapPhysicalMemory pages count as used, like on hw */
 static u64 g_phys_mapped;

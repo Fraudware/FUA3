@@ -808,20 +808,9 @@ int swr_main(int argc, char** argv){
 #endif
 #endif
 #ifdef _WIN32
-  /* FUA3 uses about 9 GB of RAM while playing (6 GB of game memory, plus the renderer's copies, shaders and the
-     game code). An 8 GB PC runs out and the game crashes with "invalid memory access", which says nothing useful:
-     say so before the game starts. Asked once; "continue" is remembered (low_ram_ok=1). */
+  /* the PC's RAM in the log, for crash reports */
   { MEMORYSTATUSEX ms; memset(&ms,0,sizeof ms); ms.dwLength=sizeof ms;
-    if(GlobalMemoryStatusEx(&ms)){
-      double gb=ms.ullTotalPhys/1073741824.0;
-      LOG("PC memory: %.1f GB installed, %.1f GB free\n",gb,ms.ullAvailPhys/1073741824.0);
-      if(gb<11.5 && strcmp(ini_get("low_ram_ok","0"),"1")){
-        char msg[700];
-        snprintf(msg,sizeof msg,"This PC has %.0f GB of memory (RAM).\n\nFUA3 uses about 9 GB while playing, so 16 GB is "
-                 "recommended. With %.0f GB the game will probably run out of memory and close.\n\nClosing other programs "
-                 "(browsers especially) gives it the best chance.\n\nStart anyway?",gb,gb);
-        if(MessageBoxA(NULL,msg,"FUA3 - not enough memory",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON1)!=IDYES) exit(0);
-        ini_set("low_ram_ok","1"); } } }
+    if(GlobalMemoryStatusEx(&ms)) LOG("PC memory: %.1f GB installed, %.1f GB free\n",ms.ullTotalPhys/1073741824.0,ms.ullAvailPhys/1073741824.0); }
 #endif
   pm_init(&g_hint_lock); pm_init(&g_flock);
   plat_install_crash_handler();
