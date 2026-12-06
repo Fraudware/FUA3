@@ -1216,6 +1216,7 @@ static struct {
     uint32_t channel_mask;
     uint8_t color_state[4], ds[8], ms[0x18], poly[4];
     float poly_offset[3];
+    float alpha_ref;  // (SwitchRecomp) nvnCommandBufferSetAlphaRef: the alpha test's reference (color_state[2] its function)
     uint32_t attrib[16];
     int nattrib;
     uint32_t stream[16][2];
@@ -2456,6 +2457,13 @@ static char *light_loop_clamp(uint64_t h, char *msl) {
     return msl;
 }
 
+// (diagnostics) an IEEE half as a float
+static float unpack_half(uint16_t h) {
+    uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023, u;
+    if (!e) { float f = (float)m * (1.0f / 16777216.0f); return s ? -f : f; }
+    u = e == 31 ? s | 0x7F800000u | m << 13 : s | (e + 112) << 23 | m << 13;
+    float f; memcpy(&f, &u, 4); return f;
+}
 static void bt_note_hash(uint64_t h, uint32_t mask);
 static void bt_note_addr(uint64_t a, uint32_t mask);
 static void bt_reset(void);
@@ -2660,6 +2668,12 @@ static int attr_kind(uint32_t fmt) {
     case 0x04: case 0x09: case 0x0C: case 0x10: case 0x15: case 0x18: case 0x1C: case 0x21: case 0x24:
     case 0x28: case 0x2D: case 0x30:
         return 1;
+    // (SwitchRecomp) 32-bit integer-to-float (Vulkan has no 32-bit SCALED formats): read as integers, the shader
+    // converts them (shader.h attr_kind 3 signed, 4 unsigned)
+    case 0x56: case 0x5C: case 0x62: case 0x68:
+        return 3;
+    case 0x55: case 0x5B: case 0x61: case 0x67:
+        return 4;
     default: return 0;
     }
 }
@@ -2715,11 +2729,45 @@ static VkFormat vertex_format(uint32_t f) {
     case 0x2F: return VK_FORMAT_R32G32B32A32_UINT;
     case 0x30: return VK_FORMAT_R32G32B32A32_SINT;
     case 0x3D: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+    case 0x3E: return VK_FORMAT_A2B10G10R10_UINT_PACK32;
     case 0x69: return VK_FORMAT_A2B10G10R10_SNORM_PACK32;
+    case 0x6A: return VK_FORMAT_A2B10G10R10_SINT_PACK32;
     case 0x3F: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     case 0x40: return VK_FORMAT_E5B9G9R9_UFLOAT_PACK32;
-    case 0x51: return VK_FORMAT_R8_UINT;
-    default: return VK_FORMAT_R32G32B32A32_SFLOAT;
+    // (SwitchRecomp) NVN's integer-to-float vertex formats (UI2F / I2F: 0x51-0x68 in pairs, 0x6B-0x6C): the integer
+    // value as a float, Vulkan's USCALED / SSCALED. They fell to the RGBA32F default (16 bytes read as floats: a
+    // garbage input - the corners of MUA3's effect ribbons flung across the screen as wedges), 0x51 to R8_UINT.
+    case 0x51: return VK_FORMAT_R8_USCALED;
+    case 0x52: return VK_FORMAT_R8_SSCALED;
+    case 0x53: return VK_FORMAT_R16_USCALED;
+    case 0x54: return VK_FORMAT_R16_SSCALED;
+    case 0x57: return VK_FORMAT_R8G8_USCALED;
+    case 0x58: return VK_FORMAT_R8G8_SSCALED;
+    case 0x59: return VK_FORMAT_R16G16_USCALED;
+    case 0x5A: return VK_FORMAT_R16G16_SSCALED;
+    case 0x5D: return VK_FORMAT_R8G8B8_USCALED;
+    case 0x5E: return VK_FORMAT_R8G8B8_SSCALED;
+    case 0x5F: return VK_FORMAT_R16G16B16_USCALED;
+    case 0x60: return VK_FORMAT_R16G16B16_SSCALED;
+    case 0x63: return VK_FORMAT_R8G8B8A8_USCALED;
+    case 0x64: return VK_FORMAT_R8G8B8A8_SSCALED;
+    case 0x65: return VK_FORMAT_R16G16B16A16_USCALED;
+    case 0x66: return VK_FORMAT_R16G16B16A16_SSCALED;
+    case 0x55: return VK_FORMAT_R32_UINT;   // (32-bit: integers, converted in the shader - attr_kind 4 / 3)
+    case 0x56: return VK_FORMAT_R32_SINT;
+    case 0x5B: return VK_FORMAT_R32G32_UINT;
+    case 0x5C: return VK_FORMAT_R32G32_SINT;
+    case 0x61: return VK_FORMAT_R32G32B32_UINT;
+    case 0x62: return VK_FORMAT_R32G32B32_SINT;
+    case 0x67: return VK_FORMAT_R32G32B32A32_UINT;
+    case 0x68: return VK_FORMAT_R32G32B32A32_SINT;
+    case 0x6B: return VK_FORMAT_A2B10G10R10_USCALED_PACK32;
+    case 0x6C: return VK_FORMAT_A2B10G10R10_SSCALED_PACK32;
+    default: {
+        static uint8_t told[256];
+        if (!told[f & 0xFF]++) LOG("[vk] vertex format %#x not mapped: read as RGBA32F\n", f);
+        return VK_FORMAT_R32G32B32A32_SFLOAT;
+    }
     }
 }
 
@@ -2744,6 +2792,10 @@ static VkFormat vertex_format_supported(VkFormat f) {
     case VK_FORMAT_R16G16B16_SNORM: return VK_FORMAT_R16G16B16A16_SNORM;
     case VK_FORMAT_R16G16B16_UINT: return VK_FORMAT_R16G16B16A16_UINT;
     case VK_FORMAT_R16G16B16_SINT: return VK_FORMAT_R16G16B16A16_SINT;
+    case VK_FORMAT_R8G8B8_USCALED: return VK_FORMAT_R8G8B8A8_USCALED;
+    case VK_FORMAT_R8G8B8_SSCALED: return VK_FORMAT_R8G8B8A8_SSCALED;
+    case VK_FORMAT_R16G16B16_USCALED: return VK_FORMAT_R16G16B16A16_USCALED;
+    case VK_FORMAT_R16G16B16_SSCALED: return VK_FORMAT_R16G16B16A16_SSCALED;
     default: return VK_FORMAT_R32G32B32A32_SFLOAT;
     }
 }
@@ -3045,6 +3097,7 @@ typedef struct {
     VkPipelineInputAssemblyStateCreateInfo ia;
     VkPipelineViewportStateCreateInfo vs;
     VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineRasterizationProvokingVertexStateCreateInfoEXT pv;  // (SwitchRecomp) last vertex, as NVN
     VkPipelineMultisampleStateCreateInfo ms;
     VkPipelineDepthStencilStateCreateInfo ds;
     VkPipelineColorBlendAttachmentState cba[8];
@@ -3082,6 +3135,12 @@ static void pipe_ci_fill(PipeCI *c, const PipeKey *k) {
     c->vs = (VkPipelineViewportStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     c->rs = (VkPipelineRasterizationStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
                                                      .polygonMode = k->poly_fill ? VK_POLYGON_MODE_FILL : VK_POLYGON_MODE_LINE, .lineWidth = 1};
+    if (g_vk.provoking_last) {
+        c->pv = (VkPipelineRasterizationProvokingVertexStateCreateInfoEXT){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_PROVOKING_VERTEX_STATE_CREATE_INFO_EXT,
+            .provokingVertexMode = VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT};
+        c->rs.pNext = &c->pv;
+    }
     c->ms = (VkPipelineMultisampleStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                    .rasterizationSamples = (VkSampleCountFlagBits)k->samples, .alphaToCoverageEnable = k->a2c};
     c->ds = (VkPipelineDepthStencilStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
@@ -6920,6 +6979,65 @@ static const char *ryu_tool(void) {
     }
     return t;
 }
+// SwitchRecomp: the Ryujinx translator inlines a VOTE.ALL ballot into every use, so a use inside
+// "if (lane == leader)" re-runs the ballot with only the leader active. The game's warp-aggregated
+// atomics (one atomic add of popcount(ballot) * n, then each lane takes base + its rank) then
+// reserve 1 lane's worth of slots instead of the whole warp's, the next warp writes over the same
+// slots, and compute-built particle quads mix corners from different sparks (Star-Lord's heavy
+// attack wedges, crate debris). Here a subgroup ballot(true) in a block whose only predecessor
+// already ran the same ballot becomes a copy of that earlier result (it dominates, and that is
+// the value the game's single VOTE produced). SWR_RYU_BALLOT_FIX=0 turns it off.
+static int ryu_fix_ballots(uint32_t *d, size_t n) {
+    const char *e = getenv("SWR_RYU_BALLOT_FIX");
+    if ((e && *e == '0') || n < 5) return 0;
+    uint32_t bound = d[3];
+    if (bound > (1u << 22)) return 0;
+    uint8_t *preds = calloc(bound, 1);
+    uint32_t *avail = calloc(bound, sizeof *avail);   // label -> ballot id available on entry (0: none)
+    uint32_t *is_true = calloc((bound + 31) / 32, 4);
+    if (!preds || !avail || !is_true) { free(preds); free(avail); free(is_true); return 0; }
+    #define RYU_PRED(l) do { if ((l) < bound && preds[(l)] < 255) preds[(l)]++; } while (0)
+    for (size_t i = 5; i < n; ) {
+        uint32_t wc = d[i] >> 16, op = d[i] & 0xFFFF;
+        if (!wc || i + wc > n) break;
+        if (op == 41 && wc == 3 && d[i + 2] < bound) is_true[d[i + 2] / 32] |= 1u << (d[i + 2] % 32);  // OpConstantTrue
+        if (op == 249 && wc >= 2) RYU_PRED(d[i + 1]);                                                  // OpBranch
+        if (op == 250 && wc >= 4) { RYU_PRED(d[i + 2]); if (d[i + 3] != d[i + 2]) RYU_PRED(d[i + 3]); } // OpBranchConditional
+        if (op == 251 && wc >= 3) { RYU_PRED(d[i + 2]); for (uint32_t k = 4; k < wc; k += 2) RYU_PRED(d[i + k]); }  // OpSwitch (may overcount: safe)
+        i += wc;
+    }
+    #undef RYU_PRED
+    int fixed = 0;
+    uint32_t cur = 0, have = 0, scope = 0;
+    for (size_t i = 5; i < n; ) {
+        uint32_t wc = d[i] >> 16, op = d[i] & 0xFFFF;
+        if (!wc || i + wc > n) break;
+        if (op == 248 && wc == 2) {                       // OpLabel
+            cur = d[i + 1];
+            have = cur < bound && preds[cur] == 1 ? avail[cur] : 0;
+        } else if (op == 54) {                            // OpFunction
+            cur = have = 0;
+        } else if (op == 339 && wc == 5 && d[i + 4] < bound && (is_true[d[i + 4] / 32] >> (d[i + 4] % 32) & 1)) {  // OpGroupNonUniformBallot %type %id %scope %true
+            if (have && d[i + 3] == scope) {
+                uint32_t type = d[i + 1], id = d[i + 2];
+                d[i] = (4u << 16) | 83; d[i + 1] = type; d[i + 2] = id; d[i + 3] = have;  // OpCopyObject %type %id %have
+                d[i + 4] = (1u << 16) | 0;                                                 // OpNop
+                fixed++;
+            } else {
+                have = d[i + 2]; scope = d[i + 3];
+            }
+        } else if (op == 250 && wc >= 4 && have) {        // OpBranchConditional: the targets inherit the ballot
+            if (d[i + 2] < bound) avail[d[i + 2]] = have;
+            if (d[i + 3] < bound) avail[d[i + 3]] = have;
+        } else if (op == 249 && wc >= 2 && have && d[i + 1] < bound) {
+            avail[d[i + 1]] = have;
+        }
+        i += wc;
+    }
+    free(preds); free(avail); free(is_true);
+    return fixed;
+}
+
 static uint32_t *ryu_read(const char *path, size_t *nwords) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
@@ -6930,7 +7048,11 @@ static uint32_t *ryu_read(const char *path, size_t *nwords) {
     if (d && fread(d, 1, (size_t)n, f) != (size_t)n) { free(d); d = NULL; }
     fclose(f);
     if (d && d[0] != 0x07230203) { free(d); d = NULL; }
-    if (d) *nwords = (size_t)n / 4;
+    if (d) {
+        *nwords = (size_t)n / 4;
+        int fixed = ryu_fix_ballots(d, *nwords);
+        if (fixed) LOG("[xlate] %s: %d re-run ballot(s) inside a branch now reuse the earlier vote\n", path, fixed);
+    }
     return d;
 }
 static uint32_t *ryu_compute(CsProg *cp, size_t *nwords) {
@@ -7031,8 +7153,16 @@ static void build_compute(void *arg) {
             spv ? "used" : "failed, GLSL instead");
         if (spv) cp->ryu = true;
     }
+    bool glsl_forced = false;
+    {   // SwitchRecomp (test): SWR_LAS_GLSL_CS=<hash>: that program goes through GLSL whatever its size
+        const char *g = getenv("SWR_LAS_GLSL_CS");
+        glsl_forced = g && strtoull(g, NULL, 16) == cp->hash;
+        if (g && !glsl_forced && cp->si->msl && strlen(cp->si->msl) > RYU_GLSL_LIMIT)
+            LOG("[compute] cs %llx hash %016llx: not the forced %s\n", (unsigned long long)cp->code, (unsigned long long)cp->hash, g);
+        if (glsl_forced) LOG("[compute] cs %llx (%016llx): GLSL forced\n", (unsigned long long)cp->code, (unsigned long long)cp->hash);
+    }
     if (spv) {
-    } else if (cp->si->msl && strlen(cp->si->msl) > RYU_GLSL_LIMIT && !getenv("SWR_LAS_BIG_CS")) {
+    } else if (cp->si->msl && strlen(cp->si->msl) > RYU_GLSL_LIMIT && !getenv("SWR_LAS_BIG_CS") && !glsl_forced) {
         spv = getenv("SWR_LAS_NO_RYU") ? NULL : ryu_compute(cp, &n);
         if (!spv) {
             LOG("[compute] cs %llx: %zu KB of GLSL, too large to build: its dispatches are skipped\n", (unsigned long long)cp->code, strlen(cp->si->msl) >> 10);
@@ -7563,13 +7693,17 @@ static void dispatch_compute_body(uint32_t gx, uint32_t gy, uint32_t gz) {
         }
     }
     if (cp->si->uses_gmem && getenv("LARECOMP_LOG_CS_SBUF")) {  // (debug) the storage buffers bound to gmem dispatches
+        // (=<hex address> above 1: only dispatches binding it, with the program's hash)
         static uint64_t seen_cs[16];
         static int seen_n[16];
+        uint64_t only = strtoull(getenv("LARECOMP_LOG_CS_SBUF"), NULL, 16);
+        bool want = only < 2;
+        for (int i = 0; i < 16 && !want; i++) want = st.sbuf[5][i].addr <= only && only < st.sbuf[5][i].addr + st.sbuf[5][i].size;
         int k = 0;
         while (k < 15 && seen_cs[k] && seen_cs[k] != st.program->stages[5].code_addr) k++;
-        seen_cs[k] = st.program->stages[5].code_addr;
-        if (seen_n[k]++ < 24) {
-            LOG("[cs] %llx %ux%ux%u:", (unsigned long long)st.program->stages[5].code_addr, gx, gy, gz);
+        if (want) seen_cs[k] = st.program->stages[5].code_addr;
+        if (want && seen_n[k]++ < 24) {
+            LOG("[cs] %llx %016llx %ux%ux%u:", (unsigned long long)st.program->stages[5].code_addr, (unsigned long long)cp->hash, gx, gy, gz);
             for (int i = 0; i < 16; i++)
                 if (st.sbuf[5][i].addr) LOG(" sb%d %llx+%llx", i, (unsigned long long)st.sbuf[5][i].addr, (unsigned long long)st.sbuf[5][i].size);
             LOG("\n");
@@ -7825,6 +7959,101 @@ static void prep_check(const PipeKey *k, uint64_t vh, uint64_t fh, const ShaderR
         k->prog->prep_vh ? "prepared" : "not prepared", progs, nprep, best ? diff : " (none)", line);
 }
 
+// (MUA3 sparks diagnostic) Blended quads / triangles / strips whose float position attribute makes one primitive far
+// larger than the rest of its draw (the yellow wedges): the draw and that primitive's vertices as the game wrote them,
+// every frame (no F3), 40 primitives a run. Off unless SWR_FX_SCAN=1 (it reads every blended draw's vertices).
+static void fx_vertex_line(const uint8_t *base, uint32_t sd, uint32_t v, int s, char *ln, size_t cap) {
+    int m = 0; ln[0] = 0;
+    for (int a = 0; a < st.nattrib && a < 16 && m < (int)cap - 60; a++) {
+        uint32_t at = st.attrib[a], f = at & 0xFF, as = (at >> 8) & 0x1F, ao = at >> 13;
+        if ((int)as != s || !f || ao >= sd) continue;
+        const uint8_t *p = base + (uint64_t)v * sd + ao;
+        if (f == 0x2e) { float fv[4]; memcpy(fv, p, 16); m += snprintf(ln + m, cap - m, " a%d(%.5g,%.5g,%.5g,%.5g)", a, fv[0], fv[1], fv[2], fv[3]); }
+        else if (f == 0x16 || f == 0x0a) { float fv[2]; memcpy(fv, p, 8); m += snprintf(ln + m, cap - m, " a%d(%.5g,%.5g)", a, fv[0], fv[1]); }
+        else if (f == 0x29 || f == 0x11) {
+            int nc = f == 0x29 ? 4 : 2;
+            m += snprintf(ln + m, cap - m, " a%d(", a);
+            for (int k = 0; k < nc; k++) { uint16_t hv; memcpy(&hv, p + 2 * k, 2); m += snprintf(ln + m, cap - m, "%s%.4g", k ? "," : "", unpack_half(hv)); }
+            m += snprintf(ln + m, cap - m, ")");
+        } else { uint32_t w; memcpy(&w, p, 4); m += snprintf(ln + m, cap - m, " a%d[%x](%08x)", a, f, w); }
+    }
+}
+static int fx_cmpf(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+static void fx_outlier_scan(Prog *pr, CmdRec *r, bool indexed) {
+    static int on = -1, nlogged;
+    if (on < 0) { const char *e = getenv("SWR_FX_SCAN"); on = e && atoi(e) != 0; }
+    if (!on || nlogged >= 40) return;
+    uint32_t mode = (uint32_t)r->x[0];
+    if (mode != 4 && mode != 5 && mode != 7) return;
+    int pa = -1;  // the first float xyz attribute
+    for (int a = 0; a < st.nattrib && a < 16; a++) {
+        uint32_t f = st.attrib[a] & 0xFF;
+        if (f == 0x2e || f == 0x29) { pa = a; break; }
+    }
+    if (pa < 0) return;
+    uint32_t at = st.attrib[pa], pf = at & 0xFF, ps = (at >> 8) & 0x1F, po = at >> 13;
+    uint32_t sd = st.stream[ps][0];
+    if (ps >= 16 || !sd || !st.vbuf[ps].addr || st.stream[ps][1]) return;  // (per-vertex positions only)
+    const uint8_t *vb = (const uint8_t *)swr_las_pointer(st.vbuf[ps].addr);
+    if (!vb) return;
+    uint64_t nvb = st.vbuf[ps].size / sd;
+    uint32_t cnt = (uint32_t)r->x[2], first = indexed ? 0 : (uint32_t)r->x[1];
+    int32_t bv = indexed ? (int32_t)r->x[4] : 0;
+    const uint8_t *ix = indexed && r->x[3] ? (const uint8_t *)swr_las_pointer(r->x[3]) : NULL;
+    uint32_t it = indexed ? (uint32_t)r->x[1] : 0;
+    if (indexed && !ix) return;
+    uint32_t restart = st.prim_restart ? st.restart_index : 0xFFFFFFFFu;
+    enum { MAXP = 4096 };
+    static float ext[MAXP], srt[MAXP];
+    static uint32_t pfirst[MAXP];
+    uint32_t np = 0, per = mode == 7 ? 4 : 3, step = mode == 5 ? 1 : per;
+    #define FXI(i) (ix ? (it == 0 ? ix[i] : it == 1 ? ((const uint16_t *)ix)[i] : ((const uint32_t *)ix)[i]) : first + (i))
+    for (uint32_t i = 0; i + per <= cnt && np < MAXP; i += step) {
+        float p[4][3]; bool ok = true;
+        for (uint32_t c = 0; c < per && ok; c++) {
+            uint32_t vi = FXI(i + c);
+            if (ix && vi == restart) { ok = false; break; }
+            int64_t v = (int64_t)vi + bv;
+            if (v < 0 || (uint64_t)v >= nvb) { ok = false; break; }
+            const uint8_t *q = vb + (uint64_t)v * sd + po;
+            if (pf == 0x2e) memcpy(p[c], q, 12);
+            else for (int k = 0; k < 3; k++) { uint16_t hv; memcpy(&hv, q + 2 * k, 2); p[c][k] = unpack_half(hv); }
+        }
+        if (!ok) continue;
+        float e = 0;
+        for (uint32_t c = 1; c < per; c++) {
+            float dx = p[c][0] - p[0][0], dy = p[c][1] - p[0][1], dz = p[c][2] - p[0][2], d = dx * dx + dy * dy + dz * dz;
+            if (!(d == d)) d = 3.0e38f;  // (NaN: an outlier)
+            if (d > e) e = d;
+        }
+        ext[np] = e; pfirst[np] = i; np++;
+    }
+    if (np < 4) return;
+    memcpy(srt, ext, np * sizeof(float));
+    qsort(srt, np, sizeof(float), fx_cmpf);
+    float med = srt[np / 2];
+    if (!(med > 0)) return;
+    for (uint32_t k = 0; k < np && nlogged < 40; k++) {
+        if (!(ext[k] > med * 64.0f)) continue;  // (squared lengths: 8x the median size)
+        nlogged++;
+        uint64_t pv = pr->prep_vh ? pr->prep_vh : shader_stage_hash(&st.program->stages[0]);
+        LOG("[fxscan] frame %llu vs %016llx fs %016llx mode %u %s count %u first %u base %d prims %u: prim at %u size %.4g x median %.4g "
+            "(stream %u %llx+%llu stride %u, pos a%d fmt %x)\n", (unsigned long long)renderer_present_count(), (unsigned long long)pv,
+            (unsigned long long)g_cur_fs_hash, mode, indexed ? "indexed" : "plain", cnt, first, bv, np, pfirst[k],
+            sqrtf(ext[k] / med), sqrtf(med), ps, (unsigned long long)st.vbuf[ps].addr, (unsigned long long)st.vbuf[ps].size, sd, pa, pf);
+        uint32_t lo = pfirst[k] >= per ? pfirst[k] - per : 0, hi = pfirst[k] + 2 * per;  // (the primitive and its neighbours)
+        for (uint32_t i = lo; i < hi && i < cnt; i++) {
+            uint32_t vi = FXI(i);
+            int64_t v = (int64_t)vi + bv;
+            if (v < 0 || (uint64_t)v >= nvb) { LOG("[fxscan]   [%u] v%u: (outside the buffer)\n", i, vi); continue; }
+            char ln[700];
+            fx_vertex_line(vb, sd, (uint32_t)v, (int)ps, ln, sizeof ln);
+            LOG("[fxscan]   %s[%u] v%lld:%s\n", i >= pfirst[k] && i < pfirst[k] + per ? "*" : " ", i, (long long)v, ln);
+        }
+    }
+    #undef FXI
+}
+
 static void draw_(CmdRec *r, bool indexed);
 static void draw(CmdRec *r, bool indexed) {
     PROF_T0();
@@ -8067,7 +8296,78 @@ static void draw_(CmdRec *r, bool indexed) {
         // larger once. Skinned: the vertex shader reads a constant buffer at a computed index (the bone palette;
         // MUA3's bone indices are normalized bytes, not integers), or integer vertex attributes.
         bool skinned = pr->vi->cbuf_dynamic != 0;
-        for (int i = 0; i < st.nattrib && !skinned; i++) skinned = vkey.attr_kind[i] != 0;
+        for (int i = 0; i < st.nattrib && !skinned; i++) skinned = vkey.attr_kind[i] == 1 || vkey.attr_kind[i] == 2;
+        // (MUA3) effects aren't characters: their particle and ribbon layouts have integer attributes too (RGBA8UI,
+        // RGBA16I), so Star-Lord's shot and debris effects had their textures upscaled. A blended draw never asks.
+        bool fx = (st.color_state[0] & 1) != 0;
+        if (fx) skinned = false;
+        extern _Atomic int g_tex_report;
+        static uint64_t fseen[96]; static int nf, farmed;
+        if (atomic_load(&g_tex_report) != 1) farmed = 0;
+        else if (fx) {  // (after an F3 screenshot: each effect shader of the next frame, once)
+            if (!farmed) { farmed = 1; nf = 0; LOG("[fxrep] ===== blended draws of the frame after the screenshot =====\n"); }
+            int k = 0; while (k < nf && fseen[k] != g_cur_fs_hash) k++;
+            if (k == nf && nf < 96) {
+                fseen[nf++] = g_cur_fs_hash;
+                uint64_t pv = pr->prep_vh ? pr->prep_vh : shader_stage_hash(&st.program->stages[0]);
+                uint64_t pf = pr->prep_fh ? pr->prep_fh : shader_stage_hash(&st.program->stages[1]);
+                char am[120]; int n = 0; am[0] = 0;
+                for (int i = 0; i < st.nattrib && i < 16 && n < 110; i++) n += snprintf(am + n, sizeof am - n, " %x", st.attrib[i] & 0xFF);
+                LOG("[fxrep] fs %016llx code vs %016llx fs %016llx mode %u blend %u,%u,%u,%u,%u,%u attributes%s\n",
+                    (unsigned long long)g_cur_fs_hash, (unsigned long long)pv, (unsigned long long)pf, (unsigned)r->x[0],
+                    st.blend[0][1], st.blend[0][2], st.blend[0][3], st.blend[0][4], st.blend[0][5], st.blend[0][6], am);
+                if (r->x[0] == 5) {  // strips: the vertex data as the GPU will read it (first, count, instances; stream 0 decoded)
+                    uint32_t first = indexed ? 0 : (uint32_t)r->x[1], cnt = (uint32_t)r->x[2];
+                    LOG("[fxrep]   %s draw: first %u count %u instances %u base %u; streams 0 %llx+%llu stride %u, 1 %llx+%llu stride %u\n",
+                        indexed ? "indexed" : "plain", first, cnt, (unsigned)(indexed ? r->x[6] : r->x[4]), (unsigned)(indexed ? r->x[5] : r->x[3]),
+                        (unsigned long long)st.vbuf[0].addr, (unsigned long long)st.vbuf[0].size, st.stream[0][0],
+                        (unsigned long long)st.vbuf[1].addr, (unsigned long long)st.vbuf[1].size, st.stream[1][0]);
+                    if (indexed && r->x[3]) {
+                        const uint16_t *ix = (const uint16_t *)swr_las_pointer(r->x[3]);
+                        char il[200]; int m = 0; il[0] = 0;
+                        for (uint32_t q = 0; q < cnt && q < 24 && m < 190; q++) m += snprintf(il + m, sizeof il - m, " %u", (unsigned)(r->x[1] == 1 ? ix[q] : ((const uint32_t *)ix)[q]));
+                        LOG("[fxrep]   indices (type %u, restart %d %#x):%s\n", (unsigned)r->x[1], st.prim_restart, st.restart_index, il);
+                    }
+                    for (int s = 0; s < 2; s++) {
+                        uint32_t sd = st.stream[s][0];
+                        if (!st.vbuf[s].addr || !sd || sd > 256) continue;
+                        const uint8_t *base = (const uint8_t *)swr_las_pointer(st.vbuf[s].addr);
+                        uint32_t nv = s == 0 ? (cnt < 12 ? cnt : 12) + first : 2;
+                        for (uint32_t v = s == 0 ? first : 0; v < nv && (uint64_t)(v + 1) * sd <= st.vbuf[s].size; v++) {
+                            char ln[600]; int m = 0; ln[0] = 0;
+                            for (int a = 0; a < st.nattrib && a < 16 && m < 560; a++) {
+                                uint32_t at = st.attrib[a], f = at & 0xFF, as = (at >> 8) & 0x1F, ao = at >> 13;
+                                if ((int)as != s || !f || ao + 16 > sd + 16) continue;
+                                const uint8_t *p = base + (uint64_t)v * sd + ao;
+                                if (f == 0x29 || f == 0x11) {
+                                    int nc = f == 0x29 ? 4 : 2;
+                                    m += snprintf(ln + m, sizeof ln - m, " a%d(", a);
+                                    for (int k = 0; k < nc; k++) { uint16_t hv; memcpy(&hv, p + 2 * k, 2); m += snprintf(ln + m, sizeof ln - m, "%s%.4g", k ? "," : "", unpack_half(hv)); }
+                                    m += snprintf(ln + m, sizeof ln - m, ")");
+                                } else if (f == 0x2e) { float fv[4]; memcpy(fv, p, 16); m += snprintf(ln + m, sizeof ln - m, " a%d(%.4g,%.4g,%.4g,%.4g)", a, fv[0], fv[1], fv[2], fv[3]); }
+                                else if (f == 0x2d) { int16_t iv[4]; memcpy(iv, p, 8); m += snprintf(ln + m, sizeof ln - m, " a%d(%d,%d,%d,%d)", a, iv[0], iv[1], iv[2], iv[3]); }
+                                else if (f == 0x25) m += snprintf(ln + m, sizeof ln - m, " a%d(%u,%u,%u,%u)", a, p[0], p[1], p[2], p[3]);
+                            }
+                            LOG("[fxrep]   s%d v%u:%s\n", s, v, ln);
+                        }
+                    }
+                }
+                for (int i = 0; i < pr->fi->ntex; i++) {
+                    ShaderTexture *stx = &pr->fi->tex[i];
+                    int slot = ((int)stx->handle_offset - 0x20) / 8;
+                    uint64_t h = slot >= 0 && slot < 32 ? st.tex[1][slot] : 0;
+                    NvnTexture *t = shader_texture_object(1, stx);
+                    NvnSamplerDesc *sd = h && st.spool && ((h >> 20) & 0xFFF) < (uint64_t)st.spool->count
+                                         ? &((NvnSamplerDesc *)st.spool->entries)[(h >> 20) & 0xFFF] : NULL;
+                    TexBackend *tb = t ? t->backend : NULL;
+                    LOG("[fxrep]   t%d type %d: %ux%u format %#x target %u levels %u up %d | wrap %u,%u min %u mag %u lod %.2f..%.3g bias %.2f\n", i,
+                        stx->type, t ? t->width : 0, t ? t->height : 0, t ? t->format : 0, t ? t->target : 0, t ? t->levels : 0,
+                        tb ? tb->up_state : -1, sd ? sd->wrap[0] : 0, sd ? sd->wrap[1] : 0, sd ? sd->min_filter : 0, sd ? sd->mag_filter : 0,
+                        sd ? sd->lod_min : 0, sd ? sd->lod_max : 0, sd ? sd->lod_bias : 0);
+                }
+            }
+        }
+        if (fx) fx_outlier_scan(pr, r, indexed);
         {   // (diagnostics, a few lines a run) draws with large block-compressed textures: what they look like
             static uint64_t told[12]; static int ntold;
             if (ntold < 12 && pr->fi->ntex) {
@@ -8323,6 +8623,16 @@ static void draw_(CmdRec *r, bool indexed) {
             escape_bottle_tint(bottle, (const float *)swr_las_pointer(st.ubuf[0][u].addr), (uint32_t)st.ubuf[0][u].size, tint);
         }
     }
+    {   // (SwitchRecomp) the alpha test for the fragment shader (translate.c: tint buffer [16] function, [17] reference)
+        uint8_t af = st.color_state[2];
+        tint[16] = af; tint[17] = st.alpha_ref;
+        static uint16_t told;  // (one line per function seen)
+        if (af && af != 8 && af < 16 && !(told & (1u << af))) {
+            told |= 1u << af;
+            LOG("[vk] alpha test: function %u, reference %g (fs %s)\n", af, st.alpha_ref,
+                pr->fi->uses_tint ? "applies it" : "has no colour 0 rgb: not applied");
+        }
+    }
     // fragment textures are bound before deciding the viewport (tex_sc / tex_wh), rscale depends on the decision:
     // build the vertex set now and the fragment set after the decision (stage_set fills tex_sc for stage 1).
     if (prof) prof_dyn += SDL_GetTicksNS() - prof_td_;
@@ -8451,7 +8761,40 @@ static void draw_(CmdRec *r, bool indexed) {
         inst = (uint32_t)r->x[6] ? (uint32_t)r->x[6] : 1;
         const void *src = swr_las_pointer(iaddr);
         uint32_t restart = st.prim_restart ? st.restart_index : 0xFFFFFFFFu;
-        if (native && itype != 0) {
+        // (SwitchRecomp) NVN restarts strips at any index the game picks; Vulkan only at all ones (0xFFFF / 0xFFFFFFFF).
+        // Another restart index joined MUA3's effect ribbons (Star-Lord's shots: long yellow wedges between sparks):
+        // copy the list with the game's restart index written as all ones.
+        uint32_t ones = itype == 1 ? 0xFFFFu : 0xFFFFFFFFu;
+        bool remap = native && itype != 0 && st.prim_restart && (mode == 3 || mode == 5) && restart != ones && !g_ind_buf;
+        if (native && itype != 0 && st.prim_restart && (mode == 3 || mode == 5)) {
+            static int nlog;
+            if (nlog < 4 && (restart != ones || g_ind_buf)) {
+                nlog++;
+                LOG("[vk] strip restart index %#x with %d-bit indices%s\n", restart, itype == 1 ? 16 : 32,
+                    g_ind_buf ? " (indirect: not rewritten)" : ": rewritten as all ones");
+            }
+        }
+        if (remap) {
+            uint32_t isz = itype == 1 ? 2 : 4;
+            itype_vk = itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
+            icount = count;
+            ib = vk_transient((uint64_t)count * isz + 4, 4);
+            if (isz == 2) {
+                const uint16_t *s = src; uint16_t *w = ib.ptr;
+                for (uint32_t i = 0; i < count; i++) {
+                    if (s[i] == (uint16_t)restart && (restart >> 16) == 0) { w[i] = 0xFFFF; continue; }
+                    w[i] = s[i];
+                    if (s[i] > max_index && s[i] != 0xFFFF) max_index = s[i];
+                }
+            } else {
+                const uint32_t *s = src; uint32_t *w = ib.ptr;
+                for (uint32_t i = 0; i < count; i++) {
+                    if (s[i] == restart) { w[i] = 0xFFFFFFFFu; continue; }
+                    w[i] = s[i];
+                    if (s[i] > max_index && s[i] != 0xFFFFFFFFu) max_index = s[i];
+                }
+            }
+        } else if (native && itype != 0) {
             uint32_t isz = itype == 1 ? 2 : 4;
             itype_vk = itype == 1 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
             icount = count;
@@ -9768,6 +10111,7 @@ static void exec_list(uint64_t handle, int depth) {
             break;
         }
         case CMD_SET_POLYGON_OFFSET: memcpy(st.poly_offset, r->f, sizeof st.poly_offset); break;
+        case CMD_SET_ALPHA_REF: st.alpha_ref = r->f[0]; break;
         case CMD_SET_PRIMITIVE_RESTART: st.prim_restart = r->x[0] != 0; st.restart_index = (uint32_t)r->x[1]; break;
         case CMD_SET_COPY_STRIDES: st.copy_row_stride = r->x[0]; st.copy_image_stride = r->x[1]; break;
         case CMD_CLEAR_COLOR: {

@@ -299,7 +299,7 @@ static void attr_load(Ctx *c, int dst, uint32_t addr, const char *idx) {
             c->in_attr_mask |= 1u << a;
             c->vs_in_comp[a] |= 1u << comp;
             int kind = c->key ? c->key->attr_kind[a] : 0;
-            if (kind == 0) sprintf(e, "as_type<uint>(in.a%d[%d])", a, comp);
+            if (kind == 3 || kind == 4) sprintf(e, "as_type<uint>(float(in.a%d[%d]))", a, comp);  // integer-to-float format
             else sprintf(e, "as_type<uint>(in.a%d[%d])", a, comp);
         } else if (addr == 0x2F8) { c->uses_iid = true; strcpy(e, "iid"); }
         else if (addr == 0x2FC) { c->uses_vid = true; strcpy(e, "vid"); }
@@ -391,8 +391,10 @@ static int hs_hx_at(const char *src, const char *p, int *swz) {
 // two f16 conversions after every float write of a register that is elsewhere used for halves.
 // SWR_LAS_HALF_STRICT=1: refresh after every write.
 // (SwitchRecomp) saturate / fmin / fmax keep Maxwell's NaN rules (saturate(NaN) = 0, the non-NaN operand of a
-// min / max). PC GPUs' own clamp / min / max already do that (NVIDIA FMNMX, AMD and Intel IEEE minNum / maxNum), so
-// the isnan() selects only added instructions: 8% of MUA3's 4K lighting pass. SWR_LAS_NAN_SAFE=1: keep them.
+// min / max). PC GPUs' own min / max already do that (NVIDIA FMNMX, AMD and Intel IEEE minNum / maxNum), so the
+// isnan() selects only added instructions: 8% of MUA3's 4K lighting pass. SWR_LAS_NAN_SAFE=1: keep them.
+// saturate is max first, then min: max(NaN, 0) = 0 as on the Switch. clamp() is min first on the GPU (min(NaN, 1) = 1),
+// so a NaN alpha came out fully opaque: Star-Lord's shots drew hard-edged yellow wedges from the spark quads.
 static char *pc_float_helpers(char *src) {
     if (getenv("SWR_LAS_NAN_SAFE")) return src;
     static const char *const from[3] = {
@@ -400,7 +402,7 @@ static char *pc_float_helpers(char *src) {
         "float fmin(float a, float b) { return isnan(a) ? b : (isnan(b) ? a : min(a, b)); }\n",
         "float fmax(float a, float b) { return isnan(a) ? b : (isnan(b) ? a : max(a, b)); }\n"};
     static const char *const to[3] = {
-        "float saturate(float x) { return clamp(x, 0.0f, 1.0f); }\n",
+        "float saturate(float x) { return min(max(x, 0.0f), 1.0f); }\n",
         "float fmin(float a, float b) { return min(a, b); }\n",
         "float fmax(float a, float b) { return max(a, b); }\n"};
     for (int k = 0; k < 3; k++) {
@@ -2576,7 +2578,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
     }
     bool tint = stage == STAGE_FRAGMENT && !dbg && (c->omap_target & 0x7) == 0x7 && (!key || key->rt_kind[0] == 0);
     if (tint) {
-        sp(&s, "layout(std140, set = %d, binding = 19) uniform Tint { vec4 ltint[4]; };\n", set);
+        sp(&s, "layout(std140, set = %d, binding = 19) uniform Tint { vec4 ltint[5]; };\n", set);  // ([4]: alpha test)
         info->uses_tint = true;
     }
     for (int k = 0; k < info->nimg; k++) {
@@ -2600,7 +2602,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         for (int i = 0; i < 32; i++) {
             if (!(c->in_attr_mask & (1u << i))) continue;
             int kind = key ? key->attr_kind[i] : 0;
-            sp(&s, "layout(location = %d) in %s a%d;\n", i, kind == 1 ? "ivec4" : kind == 2 ? "uvec4" : "vec4", i);
+            sp(&s, "layout(location = %d) in %s a%d;\n", i, kind == 1 || kind == 3 ? "ivec4" : kind == 2 || kind == 4 ? "uvec4" : "vec4", i);
         }
         // depth pre-pass + EQUAL test needs identical positions from different shaders: invariant, and precise so no
         // compiler fuses or reorders the math feeding it (MSL gets this from preserveInvariance; without it foliage
@@ -2698,6 +2700,15 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
                 for (int comp = 0; comp < 4; comp++)
                     if (m & (1u << comp)) sp(&s, "  if (isnan(c%d[%d]) || isinf(c%d[%d])) c%d[%d] = 0.0f;\n", rt, comp, rt, comp, rt, comp);
             }
+        // (SwitchRecomp) NVN's fixed-function alpha test (Maxwell has it in hardware, Vulkan does not): colour target 0's
+        // alpha against the reference, per draw from the tint buffer (ltint[4].x function 1 never .. 8 always, 0 off;
+        // .y reference). Without it MUA3's alpha-tested effects (Star-Lord's heavy-shot lightning, debris) drew their
+        // whole strips solid: flat yellow wedges, bars and spikes where the Switch shows thin bolts.
+        if (tint && (c->omap_target & 0x8))
+            sp(&s, "  { uint af = uint(ltint[4].x); float ar = ltint[4].y, aa = c0.a;\n"
+                   "    bool ap = af == 1u ? false : af == 2u ? aa < ar : af == 3u ? aa == ar : af == 4u ? aa <= ar :\n"
+                   "              af == 5u ? aa > ar : af == 6u ? aa != ar : af == 7u ? aa >= ar : true;\n"
+                   "    if (!ap) discard; }\n");
         if (tint)
             sp(&s, "  if (ltint[0].w > 0.0f) { vec3 g = c0.rgb; float l = dot(g, vec3(0.299f, 0.587f, 0.114f));\n"
                    "    c0.rgb = mix(g, ltint[0].rgb * pow(l, ltint[1].w) + ltint[1].rgb * l, ltint[0].w); }\n");
@@ -3168,7 +3179,7 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
         for (int i = 0; i < 32; i++) {
             if (!(c->in_attr_mask & (1u << i))) continue;
             int kind = key ? key->attr_kind[i] : 0;
-            sp(&s, "  %s4 a%d [[attribute(%d)]];\n", kind == 1 ? "int" : kind == 2 ? "uint" : "float", i, i);
+            sp(&s, "  %s4 a%d [[attribute(%d)]];\n", kind == 1 || kind == 3 ? "int" : kind == 2 || kind == 4 ? "uint" : "float", i, i);
         }
         sp(&s, "};\n");
         sp(&s, "struct VOut {\n  float4 pos [[position, invariant]];\n");  // depth pre-pass + EQUAL test needs identical positions

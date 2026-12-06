@@ -36,6 +36,9 @@ typedef struct {
     VkSemaphore timeline;      // value = last completed submission number
     VkCommandPool pool;        // render thread only
     bool custom_border, divisor, host_import, dmabuf;
+    // (SwitchRecomp) VK_EXT_provoking_vertex with provokingVertexLast (device.c): game pipelines take flat inputs from
+    // the last vertex of a primitive, as NVN / Maxwell do (Vulkan's default is the first)
+    bool provoking_last;
     // VK_EXT_vertex_input_dynamic_state (exec.c): the vertex layout is set per draw (vkCmdSetVertexInputEXT), not
     // baked into each pipeline - fewer pipelines. Off: no extension / feature, or LARECOMP_VK_DYN_VERTEX=0.
     bool vids;

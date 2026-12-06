@@ -70,6 +70,26 @@ static int stage_percent(const char* line, char* stage, size_t n) {
     if (strstr(line, "Installation finished")) { snprintf(stage, n, "Done"); return 100; }
     return -1;
 }
+/* the reason a setup stopped: the text of setup.log's last "Setup stopped: " line (setup_game.py writes it in plain
+   words, with what to do); "" if there is none */
+static void setup_reason(char* out, size_t n) {
+    char path[MAX_PATH * 2], buffer[8193];
+    out[0] = 0;
+    snprintf(path, sizeof path, "%ssetup.log", g_dir);
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER size, start; DWORD read = 0;
+    if (GetFileSizeEx(file, &size)) {
+        start.QuadPart = size.QuadPart > 8192 ? size.QuadPart - 8192 : 0;
+        SetFilePointerEx(file, start, NULL, FILE_BEGIN);
+        if (ReadFile(file, buffer, 8192, &read, NULL)) {
+            buffer[read] = 0;
+            for (char* line = strtok(buffer, "\r\n"); line; line = strtok(NULL, "\r\n"))
+                if (!strncmp(line, "Setup stopped: ", 15)) snprintf(out, n, "%s", line + 15);
+        }
+    }
+    CloseHandle(file);
+}
 static void setup_progress(void) {
     char path[MAX_PATH * 2], buffer[4097], message[240] = "";
     snprintf(path, sizeof path, "%ssetup.log", g_dir);

@@ -1,5 +1,12 @@
-FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.3
+FRAUDWARE'S ULTIMATE ALLIANCE 3 (FUA3) 1.1.4
 Made by Fraudware.
+
+NEW IN 1.1.4:
+- Fixed Star-Lord's heavy attack drawing big yellow wedges and spikes instead of
+  thin sparks. Breaking crates and some other effects had the same glitch.
+- When Game Setup stops, it now says in plain words what went wrong and what to
+  do (for example a game still locked to your Switch, missing prod.keys, the
+  wrong update or a damaged copy) instead of a technical error.
 
 NEW IN 1.1.3:
 - REPORT A PROBLEM: a new launcher button. If the game crashes, the crash window

@@ -39,7 +39,9 @@ int recolour_pick(int a, int b);
 void recolour_tint(int cls, float tint[8]);
 // A draw's tint buffer: float4[4] (runtime/nvn/maxwell/translate.c, emit_recolour). [0..7] the highlight / first
 // recolour, [8..15] a second recolour (its own hue window: [8..15] laid out as [0..7]; [11] >= 0: none)
-#define RECOLOUR_TINT_FLOATS 16
+// (SwitchRecomp) [16] the NVN alpha test function (nvnColorStateSetAlphaTest: 1 never .. 8 always; 0 / 8 off), [17]
+// its reference (nvnCommandBufferSetAlphaRef): translate.c applies it to colour 0's alpha
+#define RECOLOUR_TINT_FLOATS 20
 // Adds texture class `c` (0: none) to a draw's two classes (zeroed per draw): cls[0] = recolour_pick of them all,
 // cls[1] = the pick of the others. A ground draw blending grass and sand maps has both (issue #327: the grass' green
 // at the edges of the pale ground stayed green under the sand's hue window).

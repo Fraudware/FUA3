@@ -21,6 +21,27 @@ DATA = ROOT / 'FUA3_data'
 BUILD_ID = bytes.fromhex('E853C44FDF18B88F435925BA22EAD115')
 
 
+def plain_reason(exc):
+    """The player-facing reason for an error (setup_errors.py); the error's own text if that can't be loaded."""
+    here = str(Path(__file__).absolute().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)   # (-I leaves the script's folder off the path)
+    try:
+        import setup_errors
+        return setup_errors.explain(exc)
+    except Exception:
+        return str(exc)
+
+
+def stopped(exc, write):
+    """The end of a stopped setup in setup.log: the original error as a Details line (bug reports), then the plain
+    reason as the 'Setup stopped:' line the launcher and RecompLauncher show."""
+    plain = plain_reason(exc)
+    if plain != str(exc).strip():
+        write('Details (for bug reports): %s: %s' % (type(exc).__name__, exc))
+    write('Setup stopped: ' + plain)
+
+
 def extracted_folder(path):
     return path is not None and (path / 'exefs/main').is_file() and (path / 'romfs').is_dir()
 
@@ -712,7 +733,7 @@ if __name__ == '__main__' and '--build-code' in sys.argv:
     try:
         main()
     except BaseException as exc:
-        print('Setup stopped:', str(exc), flush=True)
+        stopped(exc, lambda line: print(line, flush=True))
         raise SystemExit(1)
 elif __name__ == '__main__' and '--prepare' in sys.argv:
     # RecompLauncher: no window, never asks anything; progress lines on stdout (UTF-8), everything also in setup.log.
@@ -724,11 +745,11 @@ elif __name__ == '__main__' and '--prepare' in sys.argv:
         try:
             main()
         except WrongInput as exc:
-            out.raw('wrong-input %s %s' % (exc.input_id, exc))
+            out.raw('wrong-input %s %s' % (exc.input_id, plain_reason(exc)))
             raise SystemExit(2)
         except Exception as exc:
             out.raw('The full log is setup.log in the game folder.')
-            out.raw('Setup stopped: %s' % exc)
+            stopped(exc, out.raw)
             raise SystemExit(1)
         finally:
             sys.stdout = sys.stderr = console   # (exit flushes sys.stdout: not the log closed here)
@@ -740,5 +761,5 @@ elif __name__ == '__main__':
         try:
             main()
         except Exception as exc:
-            print('Setup stopped:', str(exc), flush=True)
+            stopped(exc, lambda line: print(line, flush=True))
             raise SystemExit(1)

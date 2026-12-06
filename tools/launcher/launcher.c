@@ -608,14 +608,23 @@ static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_ICON: app_icon_apply(); return 0;
     case WM_SETUP_DONE:
         KillTimer(h, 2); setup_progress(); if (!w) app_icon_start();
-        if (g_prog) {
-            DWORD el = (GetTickCount() - g_prog_t0) / 1000; char msg[200];
-            snprintf(msg, sizeof msg, w ? "Setup stopped after %lu:%02lu. Check setup.log in this folder for the reason."
-                                        : "Installed in %lu min %02lu s. You can play now.", (unsigned long)(el / 60), (unsigned long)(el % 60));
-            progress_close(); MessageBoxA(h, msg, "FUA3 Setup", w ? MB_ICONWARNING : MB_ICONINFORMATION);
+        {
+            char reason[700] = "";
+            if (w) setup_reason(reason, sizeof reason);   /* the plain-words reason and what to do (setup_game.py) */
+            if (g_prog) {
+                DWORD el = (GetTickCount() - g_prog_t0) / 1000; char msg[1000];
+                if (w && reason[0])
+                    snprintf(msg, sizeof msg, "Setup stopped after %lu:%02lu.\r\n\r\n%s\r\n\r\nThe full log is setup.log in this folder.",
+                             (unsigned long)(el / 60), (unsigned long)(el % 60), reason);
+                else
+                    snprintf(msg, sizeof msg, w ? "Setup stopped after %lu:%02lu. Check setup.log in this folder for the reason."
+                                                : "Installed in %lu min %02lu s. You can play now.", (unsigned long)(el / 60), (unsigned long)(el % 60));
+                progress_close(); MessageBoxA(h, msg, "FUA3 Setup", w ? MB_ICONWARNING : MB_ICONINFORMATION);
+            }
+            g_installing = 0; busy(0); EnableWindow(GetDlgItem(h, ID_SETUP), TRUE); refresh_setup();
+            if (w && reason[0]) { char line[760]; snprintf(line, sizeof line, "Setup did not finish: %s", reason); status(line); }
+            else status(w ? "Setup did not finish. Check setup.log in this folder for the reason." : "Setup complete. Files rechecked. Your original source files are unchanged.");
         }
-        g_installing = 0; busy(0); EnableWindow(GetDlgItem(h, ID_SETUP), TRUE); refresh_setup();
-        status(w ? "Setup did not finish. Check setup.log in this folder for the reason." : "Setup complete. Files rechecked. Your original source files are unchanged.");
         return 0;
     case WM_CLOSE:
         if (g_installing) { MessageBoxA(h, "Wait for setup to finish before closing the launcher.", "Setup in progress", MB_OK); return 0; }

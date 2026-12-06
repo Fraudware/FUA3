@@ -362,6 +362,9 @@ static void create_device(void) {
     g_fault_ext = fault;
     bool budget = has_ext(ep, ne, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);  // (real per-heap budgets: vk_log_memory)
     if (budget) ext[n_ext++] = VK_EXT_MEMORY_BUDGET_EXTENSION_NAME;
+    // (SwitchRecomp) NVN's provoking vertex is the last one; Vulkan's the first: flat inputs of strips (effect ribbons)
+    // took a neighbouring segment's values, drawing hard-edged wedges. Enabled below when the feature is there.
+    bool pv_ext = has_ext(ep, ne, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
     // pipeline-building features: logged below (issue #92); dynamic vertex input used, the library one only measured
     bool vids_ext = has_ext(ep, ne, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
 #ifdef VK_EXT_graphics_pipeline_library
@@ -397,6 +400,8 @@ static void create_device(void) {
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT have_vids = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT};
     if (vids_ext) have_vids.pNext = have.pNext, have.pNext = &have_vids;
+    VkPhysicalDeviceProvokingVertexFeaturesEXT have_pv = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT};
+    if (pv_ext) have_pv.pNext = have.pNext, have.pNext = &have_pv;
 #ifdef VK_EXT_graphics_pipeline_library
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT have_gpl = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
@@ -526,6 +531,15 @@ static void create_device(void) {
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT en_vids = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, .vertexInputDynamicState = VK_TRUE};
     if (g_vk.vids) en_vids.pNext = f.pNext, f.pNext = &en_vids;
+    g_vk.provoking_last = pv_ext && have_pv.provokingVertexLast;
+    VkPhysicalDeviceProvokingVertexFeaturesEXT en_pv = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT,
+                                                        .provokingVertexLast = VK_TRUE};
+    if (g_vk.provoking_last) {
+        ext[n_ext++] = VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME;
+        en_pv.pNext = f.pNext, f.pNext = &en_pv;
+    }
+    LOG("[vk] provoking vertex: %s\n", g_vk.provoking_last ? "last (as NVN)" :
+        pv_ext ? "first (provokingVertexLast not supported)" : "first (no VK_EXT_provoking_vertex)");
 #ifdef VK_EXT_graphics_pipeline_library
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT en_gpl = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT, .graphicsPipelineLibrary = VK_TRUE};

@@ -45,6 +45,8 @@ foreach ($filename in @('switchrecomp.py','codegen.py','a64.py','nxloader.py','p
 Copy-Item -LiteralPath "$PSScriptRoot\mua3_hot.txt" -Destination "$packageRoot\tools\recompiler\mua3_hot.txt"
 foreach ($filename in @('cpu.h','cpu_helpers.c')) { Copy-Item -LiteralPath "$repoRoot\runtime\$filename" -Destination "$packageRoot\tools\recompiler\runtime\$filename" }
 Copy-Item -LiteralPath "$PSScriptRoot\setup_game.py" -Destination "$packageRoot\tools\setup_game.py"
+# the plain-words reason (and what to do) for a stopped setup: setup_game.py shows it
+Copy-Item -LiteralPath "$PSScriptRoot\setup_errors.py" -Destination "$packageRoot\tools\setup_errors.py"
 # REPORT A PROBLEM (launcher button and crash window): logs into one zip in logs\, opens a GitHub issue
 Copy-Item -LiteralPath "$PSScriptRoot\make_report.py" -Destination "$packageRoot\tools\make_report.py"
 [IO.File]::WriteAllText("$packageRoot\tools\fua3-version.txt", "$Version`n", (New-Object Text.UTF8Encoding $false))
